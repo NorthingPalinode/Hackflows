@@ -170,7 +170,8 @@ class DesktopTests(unittest.TestCase):
         sensor.detector.detect_for_video.return_value.hand_landmarks = []
         app = Station(sensor, "desktop")
         key, sid = str(uuid4()), str(uuid4())
-        with patch("cv2.VideoCapture") as camera, patch("cv2.FaceDetectorYN") as detector:
+        with patch("cv2.VideoCapture") as camera, patch("cv2.FaceDetectorYN") as detector, \
+                patch("knock.encounter.secrets.choice", return_value="gull"):
             cam = camera.return_value
             cam.read.return_value = (True, np.zeros((480, 640, 3), np.uint8))
             detector.create.return_value.detect.return_value = (True, [[260, 100, 120, 150]])

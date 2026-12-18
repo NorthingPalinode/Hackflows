@@ -269,8 +269,24 @@ class DialogueTests(unittest.TestCase):
                 ("一百二", "age", 120), ("一二〇岁", "age", 120), ("两千米", "height", 2000),
                 ("1,100多米", "height", 1100), ("三十岁，猜一千米", "height", 1000),
                 ("1903年建的，大概120岁", "age", 120), ("试一试，八百米，不对一千一", "height", 1100),
-                ("我想一想，第一回", "age", None), ("坐3号线", "height", None)):
+                ("我想一想，第一回", "age", None), ("坐3号线", "height", None),
+                ("八九百米", "height", 800), ("一千一二百米", "height", 1100),
+                ("五六十年", "age", 50), ("一两百年", "age", 100)):
             self.assertEqual(extract_number(text, question), expected, text)
+
+    def test_everyday_camera_and_photo_refusals(self):
+        from knock.dialogue import opt_out
+        for text, intent in (("关摄像头", "no_camera"), ("关一下摄像头", "no_camera"), ("把镜头关了", "no_camera"),
+                             ("不要开摄像头", "no_camera"), ("不想被拍", "no_photo"), ("不要照片", "no_photo"),
+                             ("不想照", "no_photo"), ("我们不拍照", "no_photo"), ("合影就算了", "no_photo"),
+                             ("我想带照顾我的妈妈去", ""), ("我想带油条", "")):
+            with self.subTest(text=text):
+                self.assertEqual(opt_out(text), intent)
+
+    def test_one_skip_keeps_friends_answers(self):
+        result = answer_round("gull", 0, ["跳过", "海鲜"])
+        self.assertEqual(result["reply"]["id"], "talk_seafood")
+        self.assertEqual(answer_round("gull", 0, ["下一题"])["path"], "silent")
 
     def test_conditional_facts_and_alternative_card(self):
         for key, i, words, reply, facts, card in (

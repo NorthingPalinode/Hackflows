@@ -438,6 +438,8 @@ class BrowserTests(unittest.TestCase):
         self.assertFalse(self.server.station.active)
         self.page.locator("#help button").click()
         self.phase("door")
+        # Taps only count once the door listener is armed again after the pause.
+        self.page.locator("#source").filter(has_text="听敲门声").wait_for()
         self.page.locator("#stageTouch").dblclick()
         self.phase("listen")
         self.page.keyboard.press("Escape")

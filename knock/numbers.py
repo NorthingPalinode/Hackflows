@@ -36,6 +36,8 @@ def extract_number(text: str, question: str = "") -> int | float | None:
     """Prefer matching units and explicit guesses, breaking ties by the last guess."""
     text = unicodedata.normalize("NFKC", text)
     text = re.sub(r"(想|猜|试|算|等|看)一\1|一共|一时|一下|一点儿|不一定|一开始", " ", text)
+    # 八九百、一两百、一千一二百: a spoken range counts as its lower bound.
+    text = re.sub(r"([一二两三四五六七八九])[二两三四五六七八九](?=[十百千万])", r"\1", text)
     text = text.translate(_DIGITS)
     text = re.sub(r"\s+|(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", text)
     height = bool(re.search("height|高|米|巨峰", question))

@@ -16,18 +16,19 @@ RATE = 16000
 # Window starts when audio packets arrive. A late starter can finish a sentence.
 WAIT = 18
 MAX_TURN = 20
-STOP = {"跳过", "不说了", "下一步", "下一个", "不想说", "先不说", "略过", "不用了", "不想回答", "我不想回答", "我不想说", "我不说了", "跳过这题"}
+STOP = {"跳过", "不说了", "下一步", "下一个", "不想说", "先不说", "略过", "不用了", "不想回答", "我不想回答", "我不想说", "我不说了", "跳过这题", "下一题", "下一个问题", "换一题"}
 
 
 def opt_out(text):
     """A participant's request to stay off camera overrides every other answer."""
     if re.search(r"(?:不要|不用|不想|不许|禁止|别|不)(?:再|打开|开|用|开启|开着)?(?:镜头|摄像头|摄像机|相机|录像|摄像)|"
-                 r"(?:关掉|关闭|关上|关了|停用)(?:这个|一下|你的)?(?:摄像头|镜头|摄像机|相机)|"
+                 r"(?:关掉|关闭|关上|关了|停用|关)(?:掉|闭|上|了|一下|下)?(?:这个|你的|那个)?(?:摄像头|镜头|摄像机|相机)|"
                  r"(?:摄像头|镜头|摄像机|相机)(?:给我|请|先)?(?:关了|关闭|关掉|停用)", text):
         return "no_camera"
     if re.search(r"(?:不想|不愿意|不需要|不打算|不要|不希望|不喜欢|不能|不方便|不|别|不用|跳过|取消|拒绝)"
                  r"(?:再|一起|给我|跟你|跟我|和我|和你|让我们|给我们|让我)?(?:拍|照相|合照|合影|入镜|上镜|出镜)|"
-                 r"(?:合影|合照|拍照|拍照片)(?:就)?(?:算了|不要|不必|不用|跳过|取消|不拍)", text):
+                 r"(?:合影|合照|拍照|拍照片)(?:就)?(?:算了|不要|不必|不用|跳过|取消|不拍)|"
+                 r"不(?:想|要|愿意)?被拍|(?:不|别)(?:想|要)?(?:照相|照片|照)(?!顾)", text):
         return "no_photo"
     return ""
 
@@ -112,8 +113,10 @@ def answer_round(key, index, texts, *, demo=False, chat=None, stop=None):
     controls = {opt_out(t) for t in heard}
     if controls & {"no_camera", "no_photo"}:
         return {"event": "declined", "noCamera": "no_camera" in controls}
-    skip = any(t in STOP or re.fullmatch(r"(请|我想|帮我)?(跳过|不回答)(吧|一下|这个|这题)?", t) for t in heard)
-    path, name, verdict = decide(key, index, [] if skip else heard)
+    skipped = [t in STOP or bool(re.fullmatch(r"(请|我想|帮我)?(跳过|不回答)(吧|一下|这个|这题)?", t)) for t in heard]
+    # One friend saying "skip" must not discard what the others said.
+    heard = [t for t, s in zip(heard, skipped) if not s]
+    path, name, verdict = decide(key, index, heard)
     reply = line(key, name)
     if path == "free":
         text = item.get("demoReply") if demo else None
