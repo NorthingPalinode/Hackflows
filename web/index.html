@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#172f2c">
+  <title>叩门有礼 · 青岛</title>
+  <link rel="icon" href="/icons/shell.svg">
+  <link rel="preload" href="/scenes/porch.webp" as="image">
+  <link rel="stylesheet" href="/room.css">
+  <link rel="stylesheet" href="/visit.css">
+  <script type="module" src="/room.js"></script>
+</head>
+<body data-phase="boot">
+  <main id="stage" aria-label="叩门有礼 · 青岛">
+    <div id="world" aria-hidden="true">
+      <img id="land" alt="" draggable="false">
+      <div id="actor" data-render="portrait">
+        <div id="shadow"></div>
+        <img id="portrait" alt="" draggable="false">
+        <canvas id="model"></canvas>
+      </div>
+    </div>
+    <div id="door" aria-hidden="true">
+      <div class="front">
+        <div class="brick"></div>
+        <div class="leaf"><div id="gleam"></div><div class="ring"></div></div>
+        <div class="lantern"></div>
+      </div>
+    </div>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <div class="shade"></div>
+    <button id="stageTouch" aria-label="轻敲门环" tabindex="-1" disabled></button>
+    <div id="heading" hidden>
+      <div class="place"><i aria-hidden="true">青岛</i><span id="place"></span></div>
+      <h1 id="who"></h1>
+    </div>
+    <aside id="mini" hidden aria-label="本机镜像预览">
+      <canvas id="monitor" width="1" height="1" aria-label="摄像头实时画面"></canvas>
+      <span id="monitorLabel">连接镜头中</span>
+    </aside>
+    <section id="mirror" hidden aria-label="合影取景框">
+      <canvas id="viewfinder" width="1" height="1" role="img" aria-label="本轮同框预览"></canvas>
+      <div id="studioCaption" aria-hidden="true"></div>
+      <button id="photoSave">合影保存到本机</button>
+    </section>
+    <section id="message" aria-live="polite" aria-atomic="true">
+      <div id="knocks" hidden><i></i><i></i></div>
+      <div id="levels" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <p id="caption">门灯亮了，稍等片刻</p>
+      <div id="choices" hidden>
+        <button id="first"></button><span>或</span><button id="second"></button>
+      </div>
+      <button id="action" hidden><img id="motion" alt=""><span id="prompt"></span></button>
+      <div id="checks" hidden></div>
+      <p id="hint"></p>
+    </section>
+    <section id="keepsake" hidden aria-label="本次回礼">
+      <h2 id="giftTitle"></h2>
+      <canvas id="print" role="img" aria-label="青岛纪念票"></canvas>
+      <div id="takehome">
+        <canvas id="qr" role="img" aria-label="扫描获取本轮寄语和票号"></canvas>
+        <div>
+          <p id="scanHint">扫码读寄语和票号</p>
+          <button id="save"><img src="/icons/download.svg" alt=""><span>保存到本机</span></button>
+        </div>
+      </div>
+    </section>
+    <div id="delivery" hidden aria-hidden="true">
+      <div class="parcel"><i></i><b>礼</b></div>
+    </div>
+    <div id="countdown" hidden></div>
+    <div id="topline">
+      <div id="source"></div>
+      <div id="tools">
+        <button id="album" aria-label="查看集票册" title="集票册 · B" hidden><img src="/icons/book-open.svg" alt=""></button>
+        <button id="volume" aria-label="关闭声音" title="声音 · M"><img src="/icons/volume-2.svg" alt=""></button>
+      </div>
+    </div>
+    <div id="progress" hidden></div>
+    <p id="notice" role="status" hidden></p>
+  </main>
+  <dialog id="book" aria-labelledby="albumTitle">
+    <form method="dialog"><button class="close" aria-label="关闭集票册"><img src="/icons/x.svg" alt=""></button></form>
+    <h2 id="albumTitle">青岛集票册</h2>
+    <p>本机保留每位住客最近的一张票。选择票面即可下载。</p>
+    <div id="collection"></div>
+  </dialog>
+  <dialog id="help" aria-labelledby="helpTitle">
+    <form method="dialog"><button class="close" aria-label="关闭说明"><img src="/icons/x.svg" alt=""></button></form>
+    <h2 id="helpTitle">展台操作</h2>
+    <p id="device"></p>
+    <dl>
+      <dt>空格</dt><dd>敲一下门，或完成当前动作</dd>
+      <dt>←　→</dt><dd>用预设回答体验对话</dd>
+      <dt>空格</dt><dd>倾听时跳过回答，邀请时跳过合影。取景中也可取消。</dd>
+      <dt>1 至 4</dt><dd>彩排时指定本轮住客。依次为啤酒小人、海鸥阿白、海豹道士、五月的风。</dd>
+      <dt>D</dt><dd>在彩排台切换自动演示与手动敲门</dd>
+      <dt>M　B　S</dt><dd>切换声音、打开集票册、保存当前画面中的票或合影</dd>
+      <dt>Esc</dt><dd>取消当前一轮并清除合影</dd>
+    </dl>
+    <p>合影请 1 至 3 人站在镜头中央，每人脸旁比 V 保持 3 秒。全员确认才显示画面。旁观者请站在镜头之外。关闭说明回到门外。</p>
+  </dialog>
+  <noscript>请用支持 JavaScript 的浏览器打开本机展台。</noscript>
+</body>
+</html>

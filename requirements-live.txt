@@ -1,0 +1,6 @@
+# Optional Windows desktop camera/mic mode.
+-r requirements.txt
+sounddevice==0.5.6
+mediapipe==0.10.35
+opencv-contrib-python==5.1.0.95
+
