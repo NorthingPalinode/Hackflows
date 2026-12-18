@@ -262,7 +262,24 @@ async function door(v,instant){
   }
 }
 
-const emphasis=/金顶小亭子|蓝毛|老厂房|五月的风|五四运动|五四广场|海豹道士|小青岛|一千一百三十二米|红色的风|十多万只|国家一级保护动物|斑海豹|穿墙术|崂山云签|琴岛|麦芽汽水|麦浪金章|栈桥飞羽|五月风笺|豆沙包|油条|八大关|奥帆中心|落笔时|红嘴鸥|回澜阁|一百二十多岁/
+const emphasis=/金顶小亭子|蓝毛|老厂房|五月的风|五四运动|五四广场|海豹道士|小青岛|一千一百三十二米|红色的风|十多万只|国家一级保护动物|斑海豹|穿墙术|崂山云签|琴岛|麦芽汽水|麦浪金章|栈桥飞羽|五月风笺|豆沙包|油条|八大关|奥帆中心|红嘴鸥|回澜阁|一百二十多岁/
+const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'word'}):null
+const closing=/^[，。！？、；：”’）》」』…—～,.!?;:)]+$/u, opening=/^[“‘（《「『(]+$/u
+function words(text,keep){
+  // A highlighted phrase is never split across lines.
+  const split=s=>segmenter?Array.from(segmenter.segment(s),x=>x.segment):Array.from(s)
+  const parts=keep?[...split(text.slice(0,keep.index)),keep[0],...split(text.slice(keep.index+keep[0].length))]:split(text)
+  const out=[]
+  let carry=''
+  for(const part of parts){
+    // Punctuation and sentence-final particles (吧、啦、呀…) never start a line on their own.
+    if((closing.test(part)||/^[吧啦呀呢吗哦了啊嘛哟喽][，。！？、…!?]*$/u.test(part))&&out.length)out[out.length-1]+=part
+    else if(opening.test(part))carry+=part
+    else{out.push(carry+part);carry=''}
+  }
+  if(carry)out.push(carry)
+  return out
+}
 function writeLine(v,text,question=false){
   const line=$('line')
   cancelAnimationFrame(typing)
@@ -271,16 +288,21 @@ function writeLine(v,text,question=false){
   $('dialogue').classList.toggle('question',question)
   $('speaker').textContent=question?(v.person.rounds[v.round].kind==='quiz'?'考考你':v.person.name+'问你'):v.person.name
   const m=emphasis.exec(text)
-  const highlight=document.createElement('strong')
-  const glyphs=Array.from(text,(ch,i)=>{
-    const bright=m&&i>=m.index&&i<m.index+m[0].length
-    const el=document.createElement(bright?'mark':'span')
-    el.textContent=ch;el.className='waiting';el.setAttribute('aria-hidden','true')
-    if(bright&&!highlight.isConnected)line.append(highlight)
-    const parent=bright?highlight:line
-    parent.append(el)
-    return el
-  })
+  const glyphs=[]
+  let offset=0
+  // Lines break only between words; punctuation stays with the word before it.
+  for(const word of words(text,m)){
+    const box=document.createElement('span')
+    box.className='w'
+    for(const ch of word){
+      const bright=m&&offset>=m.index&&offset<m.index+m[0].length
+      const el=document.createElement(bright?'mark':'span')
+      el.textContent=ch;el.className='waiting';el.setAttribute('aria-hidden','true')
+      box.append(el);glyphs.push(el)
+      offset+=ch.length
+    }
+    line.append(box)
+  }
   const start=performance.now()
   let count=0
   function reveal(now){

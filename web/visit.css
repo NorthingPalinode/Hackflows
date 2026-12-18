@@ -7,8 +7,8 @@
   clip-path:polygon(0 0,100% 0,7% 100%);border-radius:0 0 0 10px}
 #speaker{position:absolute;top:-23px;left:46px;background:var(--red);color:white;letter-spacing:3px;padding:7px 19px 9px;
   font:700 24px var(--serif);border-radius:12px 12px 12px 4px;box-shadow:0 4px 10px #87211538}
-#line{font:700 48px/1.48 var(--serif);text-wrap:balance;overflow-wrap:anywhere}
-#line strong{font-weight:inherit;white-space:nowrap}
+#line{font:700 48px/1.48 var(--serif)}
+#line .w{display:inline-block;white-space:nowrap}
 #line mark{background:linear-gradient(transparent 66%,var(--sun) 66%,var(--sun) 96%,transparent 96%);color:inherit}
 #line .waiting{visibility:hidden}
 #line .typing{box-shadow:5px 0 var(--red)}
