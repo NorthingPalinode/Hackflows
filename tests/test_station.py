@@ -153,7 +153,7 @@ class Visits(unittest.TestCase):
                 self.assertEqual(visit.finish("skip").gift, r.gift)
                 self.assertIs(visit.finish("skip"), visit.finish("hand"))
                 for file in (f"/scenes/{r.key}.webp",f"/models/{r.key}.glb",f"/portraits/{r.key}.png",
-                             *(f"/voices/{r.key}-{field}.wav" for field in r.lines())):
+                             f"/voices/{r.key}-invite.wav"):
                     self.assertTrue(ASSETS[file].is_file())
 
     def test_one_resident_three_routes_no_sensor_side_effects(self):

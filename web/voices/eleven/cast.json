@@ -1,0 +1,375 @@
+{
+  "model": "eleven_v4",
+  "lines": {
+    "brewer-hello": {
+      "voice": "Will",
+      "script": "88a45b6929d1de4e5464b13e4696b90cb16e3506081461bb9b1131d585d27a05",
+      "wave": "06fc65fcba02e66a9af1fcb46a39fe190bc94d0bb433b32d7b3f9cd0845031a2"
+    },
+    "brewer-action": {
+      "voice": "Will",
+      "script": "ebfcd60618bc43e4be383f3e987b560bc8884f9f48aa8a66750ce28f498d653f",
+      "wave": "cdf04aef62cc557b8b98b2e767e3934189a8191e8b0e7fadbc4991723ab98134"
+    },
+    "brewer-reward": {
+      "voice": "Will",
+      "script": "c7e2f6e39bcc333dabd7c2011a926cfafdbe7cee7cd8bee3b26f72fd2901ba26",
+      "wave": "4b8da744f46b26ccf0e1d54371b1c001cf3634bd885af59062c6229327bc2a7a"
+    },
+    "brewer-encore": {
+      "voice": "Will",
+      "script": "257e2138f0168cae55be4f6742228175dcb05ef79432820bf8f62adc4b26c807",
+      "wave": "fa511f55bf3461f65d362ee8cfea155d7ea0aed02d912b2a2ae2a15e21518d57"
+    },
+    "brewer-invite": {
+      "voice": "Will",
+      "script": "fae676ae36587f371450a4a0e910989df0cc4b1e1160f1709ce640cf48a6b5c7",
+      "wave": "1ab3498447afff51265ad0d37c63045a1b8254e11a662d72fa26f50a263d2e18"
+    },
+    "brewer-goodbye": {
+      "voice": "Will",
+      "script": "2d8603530e24d5b95ed1f94a6d03e7943faa70ea06ae86701c0f7d4c36434900",
+      "wave": "50362f7c5b25d0d1f195d5778f746455a3fc12458847b9604eaff710a168abd0"
+    },
+    "brewer-pair": {
+      "voice": "Will",
+      "script": "34be4c7611612cc394bc80c0e5567ae8ec60f0fb6d429c680921c1c551e8952a",
+      "wave": "1e5c4fb43dab5bf4a05d098b1d54a3f33c988fbaf3e9d0a6fc3c9ddab550dd4e"
+    },
+    "brewer-trio": {
+      "voice": "Will",
+      "script": "f4687dca89b4396b318d566d9e6d6d3711f83761f0942c0f62bc32eca5fe4f70",
+      "wave": "afeb2d9f1bbf86dda87cd6d776d8fde3f16533cb0090413c4c15450b8f3bac53"
+    },
+    "brewer-talk_name": {
+      "voice": "Will",
+      "script": "3b69388b3dadc00c844c92bea83f98ea2a697286dc92939a871c1a85a5ce8ece",
+      "wave": "9681697153737a2a93e5195f9d3bc800d42f85caadc3ad13b9c444c43e030698"
+    },
+    "brewer-talk_family": {
+      "voice": "Will",
+      "script": "2e96eebf062462d23cbbc1071721b8361d7d182742ac30608089cca0df416391",
+      "wave": "ef1a6b8bb26469117fe959986ae53288252de149dc5cad649d2ca8c7d706ebb2"
+    },
+    "brewer-talk_team": {
+      "voice": "Will",
+      "script": "576c2b8d19add4bda5739bdb53210ffaec215acb813c114aa4e0c4b14959cc08",
+      "wave": "4d6f8dbc85c633b14b1f35a6536b5f935fe6e3472727ccb93b3260e271d6c5e2"
+    },
+    "brewer-talk_love": {
+      "voice": "Will",
+      "script": "6c4665f3a92edab2672cc6c051dff68660d31098c9bdbfa8cfad1c84dfadb9f8",
+      "wave": "d880dc9810c08e621d2e0debe6107ff809cb3dced5ffb7e0e03f70fb76e77c06"
+    },
+    "brewer-talk_teacher": {
+      "voice": "Will",
+      "script": "377cbef4addb2fa5f3b54f0326190ae4f0ca1d3b915c1c6b85c22dae40d6ae02",
+      "wave": "0e88975621fa3e03a0d441c5798255f1d2b9d1fb60f6c435e616942f1f54f94d"
+    },
+    "brewer-talk_all": {
+      "voice": "Will",
+      "script": "2373bd53a91d538d8d6a7533078f15d9f6321f887e23539161c3fc393da3f3e7",
+      "wave": "9aa9dbeb1a8f20a2fad709fffb03937577dfba8d79067a24315104cff130f16c"
+    },
+    "brewer-talk_birthday": {
+      "voice": "Will",
+      "script": "d105ab1324509e48f141e6c28dc3a2ca7ca4dc46c7cde427d30457268c43b65e",
+      "wave": "c93f41090fb90b9059b64b10240188e057d7be874ceb3823ca6b3f190f6c3beb"
+    },
+    "brewer-talk_alcohol": {
+      "voice": "Will",
+      "script": "bb22c2e303703fd870495e4eceb94472acc73f7d756152f0769b4c846b19e526",
+      "wave": "45e9e21100f83998faf8ef5259c8df51ee69564dc12600a156ea4b4aaede669a"
+    },
+    "brewer-talk_me": {
+      "voice": "Will",
+      "script": "e03d4e58cb185477c038cb8c34f6b35d9f02e6fed031d27781f02111da9c7275",
+      "wave": "6c9afc6c4caddcf3c54301ef756dff1fe8f70e2ad0a28c3ec42553e94a17fd7f"
+    },
+    "brewer-talk_place": {
+      "voice": "Will",
+      "script": "ce7f52d34481c6063c65c31fec9de091bc6ae8b36df3717b52fa762d0a4db6f4",
+      "wave": "4fbaee86fee704f77b71c0fcf1a8105741f164fde89ad0976bfeb57f371540b4"
+    },
+    "brewer-talk_hi": {
+      "voice": "Will",
+      "script": "92a9adf3f7674cc8ab0689cd86742ffa25d9728fe414bc44dfd74e4c6ad784c0",
+      "wave": "671249bc9f10f24a6374c5a6512351c12462597cd114aa24a1abf91b4fb39157"
+    },
+    "brewer-reply2": {
+      "voice": "Will",
+      "script": "f8ee2cca5327110da57d131f39c14f522d07f86a72b5482b955528405e669213",
+      "wave": "2cf12f62186338f73f04b830ef18742d2277e8368c195ccea94e011c20ae24c3"
+    },
+    "brewer-hello_red": {
+      "voice": "Will",
+      "script": "341af14990c421d547dad2f0324ac74ad5426b3e753550a1fc6e8d07106cbdc1",
+      "wave": "3b87c73bb3fe121e6513b46e8a02df932f94feb92cd87206f1e7f45692471cb4"
+    },
+    "brewer-hello_blue": {
+      "voice": "Will",
+      "script": "d82ed4d96f50a5e97393d187949b3e79b4efee81568fa0b49224b4187e79abab",
+      "wave": "ce99e377acc97c2762881705a0341772ec8ef44599cec501ca5398555fb5ac2c"
+    },
+    "brewer-hello_green": {
+      "voice": "Will",
+      "script": "2536cd32399df651d6ed16d7643c4557db19e9cc150cb762130e874a1e0fdf01",
+      "wave": "83cf1a1f5c02d5f5f3675bed5425bc6676133ed50de2d66640dde1cc7cf12ea0"
+    },
+    "brewer-hello_gold": {
+      "voice": "Will",
+      "script": "b17e695e0f9cc7f4223bb8dbb3ca34759a43b1450f2b6f438768bab2e9356e46",
+      "wave": "8a72ff0a36bad1893a04f786255d3e4b5fc7ad22db0800a1c7ae71086b9044f4"
+    },
+    "brewer-hello_palm": {
+      "voice": "Will",
+      "script": "48a9c51d66b13ab0dfd881552723fe884cfcf65cc46c74abf05e947eb5433c48",
+      "wave": "f5d13e401665d75b788ffa77744882db1df75624dfac5d4c1ffdb4cd1c65b300"
+    },
+    "brewer-hello_wave": {
+      "voice": "Will",
+      "script": "888c612567d3f633d10f10a2099c368280559bdd2182d8c47fe59e88a7779843",
+      "wave": "cadc23287ddbda12fe066763ca7ce46b0f63105c9f149f2366600686d67797c3"
+    },
+    "brewer-hello_peace": {
+      "voice": "Will",
+      "script": "3be7f0f1fdc46b7959f914315e1a56c901fa7e4f3ada8cf88b09b1606f919408",
+      "wave": "6010548ae5221ccc084090159c8a9a03f640be8a1b8c4f6cda06d0ae493d9a11"
+    },
+    "brewer-hello_fist": {
+      "voice": "Will",
+      "script": "6d2d13b2239f509ed3598a08a9f4ee873f9b1cfca2f90a1f60eea308f10458bd",
+      "wave": "3976f5087846948c58e9babc570563bcfb6aea245fe60c30ebeea8d8615009c4"
+    },
+    "brewer-hello_company": {
+      "voice": "Will",
+      "script": "cee9526deaa3fe06209de27839226702045fc1f6f582214ef97e0bece9902b1a",
+      "wave": "32a51bd2a055ea2a9bf10e859fefd05252ba684c56d35ac00d7ac507f77dbf5b"
+    },
+    "brewer-hello_other": {
+      "voice": "Will",
+      "script": "b47d83a5cc454fde12f05a88829795853c00cbcb3a3cd491e3cf99ec2bf0715c",
+      "wave": "46260cb5df1df20f83fb51b58209a618c1e91c8b9ec9366e9416307b9b77328f"
+    },
+    "brewer-hello_story": {
+      "voice": "Will",
+      "script": "a3831d9af4adc8054c67d8b4dfa0a43b7d2a84866cc3c285e279f3b935ea1225",
+      "wave": "acbfe80fe6a3b3fbff52b95803c97580d5cbc7bd623f9f7b3b335a6a76a977b9"
+    },
+    "gull-hello": {
+      "voice": "Jessica",
+      "script": "fc196f8001d6dfc5b01abf08765e5ae2469a0bf4fd587da78b0f614ed866eccb",
+      "wave": "96bf2dba17b49569feb9818506959e112af8ede1d30732fd5aa5348839fea9cc"
+    },
+    "gull-action": {
+      "voice": "Jessica",
+      "script": "044b01305db1a7ffdaed72fad2ccc89628c720f80dbdb4d562895d4339912234",
+      "wave": "590451dd3202fad0cac0363194ebac4f441c2a592d69942d298fbc6f2c3023d1"
+    },
+    "gull-reward": {
+      "voice": "Jessica",
+      "script": "698edd41b9c1de5ebacc0c746b5cc66e55ed3765de48683516376d7c761e92eb",
+      "wave": "a1c7d482f46b90452fa6f0fa07fb779a882c3afdfb7f9062f29f45df1a97a48f"
+    },
+    "gull-encore": {
+      "voice": "Jessica",
+      "script": "e34ae911a804ed06a876fa5c4ccf639c18c7b310af1f6bdc7409cc85df094264",
+      "wave": "409ffc78755791a3d8721c9e35fb4e73da951bb0a5f2d257772a7e9f9923cc62"
+    },
+    "gull-invite": {
+      "voice": "Jessica",
+      "script": "05bf42eae3eb1f57d8c815c834169276ead767d02091c9e901534dad9fb44bce",
+      "wave": "7f57a2eafc7e5d3ac0acb6e646d4f1e8413ba9d3a61330ae96e5928e7cc7517b"
+    },
+    "gull-goodbye": {
+      "voice": "Jessica",
+      "script": "a1d90d5f8bfc7b9e15a0e28f0bd5ab2862d8c06b09a6667351632fe42fba4d71",
+      "wave": "244acd88f67b280cd6acb166f391c427598b9ad217293811f9c08028b8110c55"
+    },
+    "gull-pair": {
+      "voice": "Jessica",
+      "script": "0934d91c9fa88b46f8c90ba50f0852e17b71c4bf7e1dc5276c1a88d9cca877a7",
+      "wave": "a5c569f104515c0bf2ff7cac3f85857f91f44f18e94eabec64378b86d852b47f"
+    },
+    "gull-trio": {
+      "voice": "Jessica",
+      "script": "6da8a8e66118cc48f9dcdd35479d3ca7aa5d4798571f416a7c3dc6c215b0b177",
+      "wave": "bef4d810fda721abe341399e9389329e9736bddf5ed9637216999083010d9a9a"
+    },
+    "gull-talk_name": {
+      "voice": "Jessica",
+      "script": "c773ab296846e8234135a053f3bd15815efdef2ec090a64901cd81c9b1945754",
+      "wave": "94c17d4d5c7332c69701e131e00383c5128272b593d3b4d5d8163ab0519500a4"
+    },
+    "gull-talk_food": {
+      "voice": "Jessica",
+      "script": "c74dcec8802889656f2031da8e8b757750936f426bcde25028a3b9f704ec9f93",
+      "wave": "5dd7df58d6bec347d12593fe2397382217a277327a086adf85fcf81dfe828c0d"
+    },
+    "gull-talk_seafood": {
+      "voice": "Jessica",
+      "script": "05ce36ccfb20d129b837d7d16ba78af5f61e9eab1e68da6068b1171877fe6f7f",
+      "wave": "89b8ed3d6f29824c7204b31a6c8e59f3ba43d8cf75c8fdae33fd0ef799f7ad68"
+    },
+    "gull-talk_fruit": {
+      "voice": "Jessica",
+      "script": "b112ecd34f5e5970f3d071f7b9687f40550d36eea3aab7bbbedb05c0f89b5d59",
+      "wave": "f6f5ca4627fa26646e6e9fd6cdf6a7be17c82c4535f1ce4239a8b66aa94fb8f6"
+    },
+    "gull-hello_red": {
+      "voice": "Jessica",
+      "script": "e85b8c1047f5a2eaaed101c181afd743cef8faffe75e1acf71eafafa2a9a85d9",
+      "wave": "ba0d278d4fdda88cfa7691d6e1970807bfdb20d39d633ffcc12c6e191627677d"
+    },
+    "gull-hello_palm": {
+      "voice": "Jessica",
+      "script": "40a4309d694a26127f5e6c88e00d66009bb7795a3ff4706ac91c8da11cf4b13e",
+      "wave": "974c23379150de93e3c3db862d55bf2e100e469b572acf5d5abcc0501e16449b"
+    },
+    "gull-hello_wave": {
+      "voice": "Jessica",
+      "script": "9c34135a8d06900609f42379c4b07d77bb167bbe4706bdcc88361a212eeee097",
+      "wave": "e312b663c0bf256c3c84dacccd21c74c534331eb06999557a1c12f3343a51aaa"
+    },
+    "gull-hello_peace": {
+      "voice": "Jessica",
+      "script": "2d5f993b364134176e771ab2ba4e19d286fe5b39a9f587e468b27563607fad06",
+      "wave": "d588b385fe40d682c6fb6ca1298821d4880ab3cb090899a978dc6d01ee7f5fb2"
+    },
+    "gull-hello_fist": {
+      "voice": "Jessica",
+      "script": "6070fcf8ce74cc498fa1bb09800f1216c2d210b46b2a448c704179e81a001774",
+      "wave": "fb3a0487180bfa15606eb48667a73ca0887cb9f49e1d83c03474856ebb4afaae"
+    },
+    "gull-hello_company": {
+      "voice": "Jessica",
+      "script": "effcd57f5354487ee4ae4888e69036082a0012391254c6eaf3a4af98bbf0ea98",
+      "wave": "cc53c34dc8781d407b8221e345ebe67459668f348466b1ab9a509bdc3a1851c5"
+    },
+    "gull-hello_other": {
+      "voice": "Jessica",
+      "script": "9a5b01b435a03670ee985638c785af822b1d40176c1404c77652d3012daa558d",
+      "wave": "ac352fadcd4ad3763a7c34b15f7a8494a6930e7fdac6277b94652ba072b4a5aa"
+    },
+    "gull-hello_story": {
+      "voice": "Jessica",
+      "script": "57b832369105fbf496c30305f01161f7157942962c6791347bf8e88bf7e2cdfd",
+      "wave": "d421f911b27850b9657512c03db54f806f64ae6ba5e46060964861dbf733128e"
+    },
+    "taoist-invite": {
+      "voice": "Bill",
+      "script": "b00aa9f265f4f5781942455dfdfd8ab8a3d300715d740a7dba34453b3788a900",
+      "wave": "d1c2cc75005f282ae87c5baeb844fc714e31340f355bb55790bd81c79f6b2238"
+    },
+    "taoist-hello_red": {
+      "voice": "Bill",
+      "script": "4c741670be30bc0978957a93d237a8a589dde227cea81e540db46eeeaae90e3a",
+      "wave": "4a16d1ef478374a5e972f3eb7c4145556852fc7daaaf2cf00fb001e1c5267840"
+    },
+    "taoist-hello_blue": {
+      "voice": "Bill",
+      "script": "c6ca3494c30f2845ffd85eb2ba81411f9bc22a6e2585bbabd9289c26900711c8",
+      "wave": "e2915140107b698a39b9f435d33b1ffadb1c9491b048756555bc055442a7be27"
+    },
+    "taoist-hello_green": {
+      "voice": "Bill",
+      "script": "a0727e73c706ecf18e48db4c2d93e71d4a12a8cae62074668a30ac20283e8776",
+      "wave": "457c55f88b35935af6c5da6da34d609685f40589c2033b8e20aaf5aa93d06a4f"
+    },
+    "taoist-hello_gold": {
+      "voice": "Bill",
+      "script": "dc76eb181da21451f9cb14f7c654ca4e6e93d7b5833d42745eb0a32311d5823b",
+      "wave": "a6ab507a143051ce69f892d4636a5b844648501a8a7681f916ab110707fd2bda"
+    },
+    "taoist-hello_palm": {
+      "voice": "Bill",
+      "script": "257e3cae828384c219efb451fdef8b295e3984dff318f89862988994caaf9a7c",
+      "wave": "f517ab00eecce3cfbaac7e04ff712419cc567dfb22a076657a1f1d4696c64bc2"
+    },
+    "wind-invite": {
+      "voice": "Lily",
+      "script": "0cc9c4e3fd22cbd874d202c2e3373083bb86c7167f6cc411e7103a5e1f1c26f7",
+      "wave": "a1f272cb3ed2a1ad280e81748f44000c4a492b004c895561d9f599e27eeb8e48"
+    }
+  },
+  "missing": [
+    "brewer-talk_group",
+    "brewer-reply0",
+    "brewer-reply1",
+    "gull-talk_grill",
+    "gull-talk_sweet",
+    "gull-talk_drink",
+    "gull-talk_nothing",
+    "gull-talk_where",
+    "gull-talk_cute",
+    "gull-talk_hi",
+    "gull-talk_group",
+    "gull-reply0",
+    "gull-reply1",
+    "gull-reply2",
+    "gull-hello_blue",
+    "gull-hello_green",
+    "gull-hello_gold",
+    "taoist-hello",
+    "taoist-action",
+    "taoist-reward",
+    "taoist-encore",
+    "taoist-goodbye",
+    "taoist-pair",
+    "taoist-trio",
+    "taoist-talk_name",
+    "taoist-talk_exam",
+    "taoist-talk_money",
+    "taoist-talk_win",
+    "taoist-talk_health",
+    "taoist-talk_work",
+    "taoist-talk_love",
+    "taoist-talk_joy",
+    "taoist-talk_magic",
+    "taoist-talk_cute",
+    "taoist-talk_hi",
+    "taoist-talk_group",
+    "taoist-reply0",
+    "taoist-reply1",
+    "taoist-reply2",
+    "taoist-hello_wave",
+    "taoist-hello_peace",
+    "taoist-hello_fist",
+    "taoist-hello_company",
+    "taoist-hello_other",
+    "taoist-hello_story",
+    "wind-hello",
+    "wind-action",
+    "wind-reward",
+    "wind-encore",
+    "wind-goodbye",
+    "wind-pair",
+    "wind-trio",
+    "wind-talk_name",
+    "wind-talk_pier",
+    "wind-talk_laoshan",
+    "wind-talk_square",
+    "wind-talk_sun",
+    "wind-talk_fish",
+    "wind-talk_eat",
+    "wind-talk_home",
+    "wind-talk_free",
+    "wind-talk_cute",
+    "wind-talk_hi",
+    "wind-talk_group",
+    "wind-reply0",
+    "wind-reply1",
+    "wind-reply2",
+    "wind-hello_red",
+    "wind-hello_blue",
+    "wind-hello_green",
+    "wind-hello_gold",
+    "wind-hello_palm",
+    "wind-hello_wave",
+    "wind-hello_peace",
+    "wind-hello_fist",
+    "wind-hello_company",
+    "wind-hello_other",
+    "wind-hello_story"
+  ]
+}

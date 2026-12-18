@@ -71,6 +71,26 @@ body[data-phase="return"] #actor[data-render="portrait"] {animation:exitPose 2.6
   #photoSave {bottom:4.25dvh;right:50%;translate:50%;white-space:nowrap}
 }
 
+@media (max-aspect-ratio:11/10) {
+  body[data-view][data-phase="ticket"] #mini {width:min(22vw,15dvh);left:1.8vw;bottom:1.8dvh}
+  body[data-view][data-phase="ticket"] #takehome {padding-left:min(18vw,14dvh);gap:2.1vw}
+  body[data-view][data-phase="ticket"] #keepsake {width:min(92vw,63dvh);top:38.5%}
+  body[data-view][data-phase="ticket"] #world {--ground:35.5%;--size:min(36dvh,65vw)}
+  body[data-view][data-phase="ticket"] #qr {width:clamp(100px,15dvh,171px)}
+  body[data-view][data-phase="ticket"] #scanHint {font-size:clamp(13px,3.2vw,23px)}
+  body[data-view][data-phase="ticket"] #save {padding:.45em .6em;font-size:clamp(13px,3.4vw,21px)}
+}
+@media (max-aspect-ratio:11/10) and (min-aspect-ratio:4/5) {
+  body[data-view][data-phase="ticket"] #keepsake {width:57dvh;top:37%}
+  body[data-view][data-phase="ticket"] #world {--ground:34%;--size:min(35dvh,65vw)}
+  body[data-view][data-phase="ticket"] #takehome {padding-left:0}
+}
+@media(max-width:480px){
+  body[data-view][data-phase="ticket"] #monitorLabel {font-size:9px;padding-inline:.25em}
+  body[data-view][data-phase="ticket"] #takehome {padding-left:0}
+  body[data-view][data-phase="ticket"] #mini {width:24vw}
+}
+
 /* The small view is mirrored by CSS. The postcard mirrors the original pixels itself. */
 #mini {
   position:absolute;z-index:3;left:max(16px,2.2vw);bottom:max(16px,3.5dvh);
@@ -81,4 +101,51 @@ body[data-phase="return"] #actor[data-render="portrait"] {animation:exitPose 2.6
 #monitor {width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
 #monitorLabel {position:absolute;bottom:0;left:0;right:0;color:#fff9e9;font:500 clamp(11px,1.55vmin,18px)/1.65 "Microsoft YaHei",sans-serif;
  padding:1.6em .6em .25em;background:linear-gradient(transparent,#081813cb);display:flex;gap:.5em;align-items:center}
-#monitorLabel::before {content:"";width:.56em;height:.56em;background
+#monitorLabel::before {content:"";width:.56em;height:.56em;background:#ffcf8a;border-radius:50%}
+.receiving #monitorLabel::before {background:#74ecc1}
+body[data-view]:not([data-studio]) #message {padding-inline:calc(min(19vw,30dvh) + 4.2vw)}
+body[data-studio] #actor {visibility:hidden}
+body[data-studio] #land {filter:brightness(.45) blur(7px);transform:scale(1.1)}
+body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #viewfinder {
+  top:41.25%;width:min(88vw,101dvh)}
+body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #message {
+  bottom:2.8dvh;gap:1dvh}
+body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #caption {
+  max-width:33em;font-size:clamp(17px,3.2vmin,42px)}
+@media(max-aspect-ratio:11/10){
+  #mini {left:3vw;bottom:2.8dvh;width:clamp(95px,26vw,240px);border-width:2px;border-radius:6px}
+  #monitorLabel {font-size:clamp(10px,2.45vw,16px);padding:.9em .45em .22em;gap:.35em}
+  body[data-view]:not([data-studio]) #message {padding-left:32vw;padding-right:3.5vw}
+  body[data-view]:not([data-studio]) #caption {font-size:clamp(18px,4.35vw,38px)}
+  body[data-view]:not([data-studio]) #hint {font-size:clamp(13px,3.4vw,20px)}
+  body[data-view]:not([data-studio]) #action {font-size:clamp(16px,3.85vw,27px);padding-inline:.76em}
+  body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #viewfinder {top:42%;width:min(96vw,100dvh)}
+  body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #studioCaption {top:max(6dvh,calc(42% - 28.8vw - 7.5dvh))}
+  body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #message {
+    inset:calc(42% + min(28.8vw,30dvh) + 3dvh) 0 auto;gap:1.6dvh}
+  body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #caption {font-size:clamp(18px,4.6vw,32px)}
+}
+@media(max-height:570px) and (orientation:landscape) {
+  #mini {width:16vw;left:1.5vw;bottom:2.5dvh;border-width:2px}
+  body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #viewfinder {top:39%;width:91dvh}
+  body[data-studio]:is([data-phase="invite"],[data-phase="offer"]) #caption {font-size:16px}
+}
+@media(min-aspect-ratio: 1/1) and (max-aspect-ratio: 11/10) {
+  #viewfinder {width:86vw}
+  #photoSave {bottom:2dvh;right:3vw;translate:0}
+  #studioCaption {top:10.4dvh}
+  body:is([data-phase="pose"],[data-phase="countdown"],[data-phase="postcard"]) #message {
+    top:78.5dvh;max-width:65vw;margin:auto}
+}
+@media (max-height:570px) and (orientation:landscape) {
+  #viewfinder {width:min(82vw,104dvh)}
+  #studioCaption {display:none}
+  #photoSave {right:1vw;bottom:1dvh;font-size:12px;padding:.35em .6em}
+  #levels {height:24px}
+  #checks b {width:28px;font-size:16px}
+  #checks>div {font-size:14px}
+  body:is([data-phase="listen"],[data-phase="offer"],[data-phase="action"]) #world {--ground:64%;--size:68dvh}
+}
+@media(prefers-reduced-motion:reduce){
+  #levels i,#viewfinder {animation:none}
+}

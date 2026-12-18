@@ -1,27 +1,12 @@
 """Voice activity, free Mandarin recognition and one conversational turn on this PC."""
-import base64
 from collections import deque
-import io
 import re
 import threading
-import wave
 
 from .local_chat import LocalChat, MODELS
 from .lines import cast_reply
 
 ASR = MODELS / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09"
-TTS = MODELS / "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia"
-VOCODER = MODELS / "vocos_24khz.onnx"
-VOICE_FILES = (TTS/"encoder.int8.onnx", TTS/"decoder.int8.onnx",
-               TTS/"tokens.txt", TTS/"lexicon.txt", VOCODER)
-# Only fixed, pre-rendered synthetic character lines can be used as references.
-# No visitor audio, transcribed text, or request parameter can select a voice file.
-VOICE_REFERENCE = {
-    "brewer": ("encore", .94),
-    "gull": ("pair", .96),
-    "taoist": ("goodbye", 1.09),
-    "wind": ("action", .92),
-}
 SILERO = MODELS / "silero_vad.onnx"
 RATE = 16000
 # Window starts when audio packets arrive. A late starter can finish a sentence.
@@ -57,19 +42,6 @@ def clean(text):
     return text[:70]
 
 
-def release_tail(samples, rate):
-    """Drop a very short isolated burst after the line has already ended."""
-    import numpy as np
-    # A generated clip may finish with a truncated burst after a quiet gap.
-    # Only consider bursts that are loud right at the cutoff, not a decaying word.
-    if len(samples)>rate*.35 and np.max(abs(samples[-int(.012*rate):]))>.06:
-        active = np.flatnonzero(abs(samples)>.018)
-        gaps = np.flatnonzero(np.diff(active)>rate*.032)
-        if len(gaps) and active[gaps[-1]+1]>len(samples)-int(.078*rate):
-            samples = samples[:active[gaps[-1]+1]]
-    return samples
-
-
 def in_context(resident, text):
     """Correct homophones only in the relevant scene or clear travel context."""
     if resident.key=="brewer":
@@ -80,7 +52,7 @@ def in_context(resident, text):
             (r"战桥|站桥|栈乔", "栈桥"), (r"小屿山|小渔山", "小鱼山"),
             (r"54广场|五市广场|五四广厂", "五四广场"),
             (r"奥翻中心|澳帆中心|澳翻中心", "奥帆中心"),
-            (r"回兰阁|回澜格", "回澜阁"), (r"老山|劳山", "崂山"),
+            (r"回兰阁|回澜格", "回澜阁"), (r"老山|劳山|牢山|捞山", "崂山"),
             (r"八大官|八大观", "八大关"),
         ):
             text = re.sub(pattern,name,text)
@@ -102,9 +74,8 @@ def branch(resident, utterances):
 
 class Conversation:
     def __init__(self):
-        self.recognizer = self.speaker = None
+        self.recognizer = None
         self.chat = LocalChat()
-        self.references = {}
         self.lock = threading.RLock()
         self.fast_lock = threading.Lock()
         self.capability = "starting"
@@ -122,7 +93,6 @@ class Conversation:
             self.capability = "recognition"
             if self.closed:
                 return
-            self.ensure_speaker()
             if not self.closed:
                 self.chat.start()
                 self.capability = "local"
@@ -150,67 +120,8 @@ class Conversation:
             rec.decode_stream(stream)
         return clean(stream.result.text)
 
-    def ensure_speaker(self):
-        with self.lock:
-            if self.closed:
-                raise RuntimeError
-            if not self.speaker:
-                import sherpa_onnx as s
-                if not all(path.is_file() for path in VOICE_FILES):
-                    raise FileNotFoundError("Local cast model")
-                cfg = s.OfflineTtsZipvoiceModelConfig(
-                    tokens=str(TTS/"tokens.txt"), encoder=str(TTS/"encoder.int8.onnx"),
-                    decoder=str(TTS/"decoder.int8.onnx"), vocoder=str(VOCODER),
-                    data_dir=str(TTS/"espeak-ng-data"), lexicon=str(TTS/"lexicon.txt"))
-                model = s.OfflineTtsModelConfig(zipvoice=cfg, num_threads=5, provider="cpu")
-                self.speaker = s.OfflineTts(s.OfflineTtsConfig(model=model))
-            return self.speaker
-
-    def reference(self, key):
-        import numpy as np
-        from .story import BY_KEY
-        if key not in self.references:
-            field, speed = VOICE_REFERENCE[key]
-            clip = MODELS.parents[1]/"web"/"voices"/f"{key}-{field}.wav"
-            with wave.open(str(clip)) as f:
-                if (f.getnchannels(), f.getsampwidth()) != (1, 2):
-                    raise ValueError("Expected mono character voice")
-                rate = f.getframerate()
-                samples = np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(np.float32) / 32768
-            self.references[key] = (BY_KEY[key].lines()[field], samples, rate, speed)
-        return self.references[key]
-
-    def voice(self, person, line):
-        import numpy as np
-        engine = self.ensure_speaker()
-        with self.fast_lock:
-            reference, samples, rate, speed = self.reference(person.key)
-            clip = engine.generate(line + " …", prompt_text=reference, prompt_samples=samples,
-                                   sample_rate=rate, speed=speed, num_steps=4)
-        samples = np.asarray(clip.samples, dtype=np.float32)
-        rate = clip.sample_rate
-        if (not .25*rate < len(samples) < 16*rate or not np.isfinite(samples).all()
-                or abs(samples).max() < .02):
-            raise ValueError("Unusable speech")
-        samples = release_tail(samples, rate)
-        voiced = np.flatnonzero(abs(samples) > .009)
-        samples = samples[max(0, voiced[0]-int(rate*.07)):voiced[-1]+int(rate*.17)].copy()
-        samples *= min(.91 / abs(samples).max(), .126 / np.sqrt(np.mean(samples**2)))
-        # Avoid a click at either edge without shortening the last syllable.
-        ramp = min(len(samples)//2, int(rate*.012))
-        fade = np.linspace(0., 1., ramp)
-        samples[:ramp] *= fade
-        samples[-ramp:] *= fade[::-1]
-        out = io.BytesIO()
-        with wave.open(out, "wb") as f:
-            f.setnchannels(1)
-            f.setframerate(rate)
-            f.setsampwidth(2)
-            f.writeframes(np.round(samples*32767).astype("<i2").tobytes())
-        return base64.b64encode(out.getvalue()).decode("ascii")
-
     def reply(self, resident, texts, party, stop):
-        # All generated text and audio are returned once. Never attach them to Visit.
+        # Generated text is returned once. Only approved studio audio is played. Never attach them to Visit.
         replies = [in_context(resident,s) for text in texts if (s:=clean(text))]
         if stop.is_set():
             return {"event":"cancelled"}
@@ -219,33 +130,35 @@ class Conversation:
             return {"event":"declined","noCamera":"no_camera" in controls}
         if not replies or any(t in STOP or re.fullmatch(r"(请|我想|帮我)?(跳过|不回答)(吧|一下|这个|这题)?",t) for t in replies):
             return {"event":"timeout"}
-        idx = branch(resident,replies)
+        question = getattr(stop,"question",None)
+        idx = 2 if question else branch(resident,replies)
         outcome = dict(event="answered",index=idx,parts=len(replies))
         stop.report("thinking")
-        if field := cast_reply(resident, replies):
+        field = cast_reply(resident,replies)
+        if field and (not question or field in ("talk_hi","talk_name","talk_cute","talk_alcohol")):
             return {**outcome,"field":field,"engine":"cast"}
         # Keep the studio performances for short answers which name a stock choice.
         if (idx<2 and len(replies)==1 and len(replies[0])<=7
                 and not re.search("为什么|怎么|哪里|什么|会不会|不|没|吗|谁", replies[0])):
             return {**outcome,"field":f"reply{idx}","engine":"cast"}
         try:
-            line = self.chat.answer(resident,replies,party)
+            line = self.chat.answer(resident,replies,party,question) if question else self.chat.answer(resident,replies,party)
             if line and not stop.is_set():
-                stop.report("voicing")
-                audio = self.voice(resident,line)
-                if stop.is_set():
-                    return {"event":"cancelled"}
-                return {**outcome,"line":line,"wave":audio,"engine":"local"}
+                return {**outcome,"line":line,"engine":"local"}
         except Exception as exc:
             print("Dialogue offline fallback:",type(exc).__name__,flush=True)
         if stop.is_set():
             return {"event":"cancelled"}
+        if question:
+            line={"brewer":"这一声碰杯，留给今天的相遇！","taoist":"贫道听见了，让崂山的云替你记着。",
+                  "gull":"收到！我把这句话捎回栈桥去。","wind":"我把你的话，收进这一阵海风里啦。"}[resident.key]
+            return {**outcome,"line":line,"engine":"script"}
         return {**outcome,"field":"talk_group" if len(replies)>1 else f"reply{idx}","engine":"script"}
 
     def close(self):
         with self.lock:
             self.closed = True
-            self.speaker = self.recognizer = None
+            self.recognizer = None
         self.chat.close()
 
 

@@ -89,9 +89,14 @@ export function sound(event,key){
   }
 }
 
+let approved=new Set()
+export function setCast(speech){
+  approved=new Set(speech?.model==='eleven_v4'?speech.clips:[])
+}
 function recording(key,field){
   if(!ctx) return Promise.reject(new Error('No audio device'))
   const id=key+'-'+field
+  if(!approved.has(id))return Promise.resolve(null)
   if(!voices.has(id)) voices.set(id,fetch('/voices/'+id+'.wav').then(res=>{
     if(!res.ok)throw new Error('Missing local line')
     return res.arrayBuffer()
@@ -108,12 +113,12 @@ export function stopVoice(){
   ++voiceSerial
   if(source){source.stop();source.disconnect();source=null}
 }
-export async function say(key,field,line,canPlay=true,wave=null){
+export async function say(key,field,line,canPlay=true){
   stopVoice()
   const token=voiceSerial
-  let ms=Math.max(1700,line.length*184)
+  let ms=Math.max(2450,line.length*198)
   try {
-    const sourceClip=wave && ctx ? ctx.decodeAudioData(Uint8Array.from(atob(wave),x=>x.charCodeAt(0)).buffer):recording(key,field)
+    const sourceClip=recording(key,field)
     const clip=await Promise.race([sourceClip,new Promise(resolve=>setTimeout(resolve,1800))])
     if(!clip || token!==voiceSerial) return ms
     ms=Math.max(ms,clip.duration*1000+270)

@@ -18,12 +18,6 @@ SPEAK = {
         "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63"),
     "silero_vad.onnx": (ASR + "silero_vad.onnx",
         "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"),
-    "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2": (
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2",
-        "77219c8b40f4ee8d73a7f902305ff6c1128ef9b54461c41b4ca6ed890b6c2803"),
-    "vocos_24khz.onnx": (
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos_24khz.onnx",
-        "bcb3b970e384161c4d634f0bb9e999ff1c471b34c9bc0b1049a5014065ed3cc0"),
     LLAMA + ".zip": ("https://github.com/ggml-org/llama.cpp/releases/download/b13435/" + LLAMA + ".zip",
         "370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c"),
     QWEN: ("https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/" + QWEN,
@@ -82,7 +76,7 @@ def install(name, source, expected):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dialogue", action="store_true", help="Install offline voice, speech and Qwen models")
+    parser.add_argument("--dialogue", action="store_true", help="Install offline speech recognition and Qwen models")
     parser.add_argument("--board-only", action="store_true", help="Only install the offline dialogue stack")
     parser.add_argument("--voices", action="store_true", help="Also install the authoring model")
     parser.add_argument("--accelerate", action="store_true", help="Optional Windows NVIDIA acceleration and 4B dialogue model")

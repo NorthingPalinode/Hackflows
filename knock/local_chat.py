@@ -164,10 +164,12 @@ class LocalChat:
                 self.release()
                 self.release = None
 
-    def answer(self, resident, visitors, party):
-        if line := shared_line(resident.key, visitors):
+    def answer(self, resident, visitors, party, question=None):
+        from .lines import GREETINGS
+        route = question==GREETINGS["wind"]["company"] and resident.key=="wind"
+        if (not question or route) and (line := shared_line(resident.key, visitors)):
             return line
-        messages = prompt_for(resident, visitors, party)
+        messages = prompt_for(resident, visitors, party, question)
         # Do not block an audience on first-time GPU warm-up.
         if not self.lock.acquire(blocking=False):
             return ""
@@ -210,7 +212,7 @@ def shared_line(key, texts):
     return template.format("、".join(topics[:-1])+"和"+topics[-1])
 
 
-def prompt_for(resident, texts, party):
+def prompt_for(resident, texts, party, question=None):
     flavor = {
         "brewer": "用最朴素的语言举杯致谢，点出那件具体的小事和做事的人。像当面向好朋友道谢一样真诚。",
         "gull": "像一起出门野餐的小伙伴，接住对方提到的食物，开个小玩笑。没提吃的就顺着对方的话题聊。",
@@ -221,7 +223,17 @@ def prompt_for(resident, texts, party):
         flavor = "用“这一杯，敬”起头，说清楚敬谁。保留对方做的具体小事和原来的称呼，不加姓氏。"
     elif resident.key=="taoist" and any(re.search("希望|心愿|祝愿|愿望", text) for text in texts):
         flavor = "以“愿”起头，保留他们牵挂的对象和心愿，送一句不超过二十字的暖心祝福。"
-    question = {2:resident.pair, 3:resident.trio}.get(party,resident.hello)
+    if question:
+        flavor = ("你刚向客人提出了下面那个问题。现在直接接住对方的回答，围绕他说的具体事物，"
+                  "用自己的身份给一个有趣的想象或温暖的回应。认同对方的喜好，不要说教、反问、否定、重复开场白或另起话题。")
+        flavor += {
+            "brewer":"用麦芽汽水给对方的想法加点创意，别提酒。",
+            "gull":"用飞行或者栈桥上的视角，回应对方说的事。",
+            "taoist":"自称贫道，用崂山的小法术为对方助兴。",
+            "wind":"从风的视角回应。崂山有山海，栈桥有海鸥，五四广场有红色雕塑。"
+        }[resident.key]
+    else:
+        question = {2:resident.pair, 3:resident.trio}.get(party,resident.hello)
     instructions = ("你是青岛的"+resident.name+"。"+resident.character+"。"+flavor+
         "用一句不超过二十二字的中文口语回答。请保留对方话里的具体名词。"
         "有疑问先回答，有难过先安慰。尊重拒绝，不编造经历，别替别人做决定。"

@@ -1,4 +1,4 @@
-"""Optional, explicitly launched Windows sensors. Capture only during the relevant scene."""
+"""Optional, explicitly launched Windows sensors. One foreground preview. Scene-specific microphones."""
 import base64
 import json
 import math

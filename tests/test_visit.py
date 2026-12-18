@@ -10,7 +10,7 @@ import uuid
 import wave
 
 from knock.__main__ import Signal, Station
-from knock.dialogue import ASR, Conversation, VOICE_FILES, branch, clean, RATE
+from knock.dialogue import ASR, Conversation, SILERO, branch, clean, RATE
 from knock.lines import cast_reply
 from knock.party import Booth, attendance, hands_to_faces, split_party
 from knock.story import BY_KEY, RESIDENTS
@@ -145,10 +145,18 @@ class DialogueTests(unittest.TestCase):
     def test_voice_files_match_script(self):
         from tools.cast import lines, fingerprint, DEST
         manifest=json.loads((DEST/"cast.json").read_text("utf8"))
-        self.assertEqual(len(manifest["lines"]),len(list(lines())))
+        self.assertEqual(manifest["model"],"eleven_v4")
+        self.assertEqual(set(manifest["lines"])|set(manifest["missing"]),{n for n,_,_ in lines()})
+        from knock.__main__ import SPOKEN, ASSETS
+        self.assertEqual(set(manifest["lines"]),set(SPOKEN))
+        self.assertTrue(all(r.key+"-invite" in SPOKEN for r in RESIDENTS))
+        self.assertTrue(all(path.parent==DEST for url,path in ASSETS.items() if url.endswith(".wav")))
         self.assertEqual(len(set(voice for _,voice,_ in lines())),4)
         for name,voice,text in lines():
             clip=DEST/(name+".wav")
+            if name in manifest["missing"]:
+                self.assertNotIn("/voices/"+name+".wav",ASSETS)
+                continue
             record=manifest["lines"][name]
             self.assertEqual(record["script"],fingerprint(voice,text))
             self.assertEqual(record["wave"],hashlib.sha256(clip.read_bytes()).hexdigest())
@@ -160,13 +168,12 @@ class DialogueTests(unittest.TestCase):
     def test_colour_lines_exist_and_the_cue_is_not_kept(self):
         from knock.__main__ import ASSETS
         from knock.lines import GREETINGS
-        manifest=json.loads((Path(__file__).resolve().parents[1]/"web/voices/greetings.json").read_text("utf8"))
+        from knock.__main__ import SPOKEN
         for key,lines in GREETINGS.items():
             for colour,text in lines.items():
                 name=key+"-hello_"+colour
-                audio=ASSETS["/voices/"+name+".wav"]
-                self.assertEqual(manifest[name]["text"],text)
-                self.assertEqual(manifest[name]["wave"],hashlib.sha256(audio.read_bytes()).hexdigest())
+                self.assertEqual("/voices/"+name+".wav" in ASSETS,name in SPOKEN)
+                self.assertTrue(text)
         class Arrival:
             ready=True
             def sense(self,action,stop):
@@ -177,7 +184,7 @@ class DialogueTests(unittest.TestCase):
         greeting=session.act("party",visit)
         self.assertEqual(greeting["line"],GREETINGS[key]["blue"])
         self.assertEqual(greeting["field"],"hello_blue")
-        self.assertNotIn("hello_blue",str(session.status()))
+        self.assertNotIn("hello_blue",str(session.status()["state"]))
         self.assertNotIn("blue",vars(session.visits[visit]).values())
 
     def test_personal_style_and_no_answer(self):
@@ -217,6 +224,7 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(in_context(brew,"我想尽那位貌雨修车的师傅"),"我想敬那位冒雨修车的师傅")
         self.assertEqual(in_context(brew,"我想尽快回家"),"我想尽快回家")
         self.assertEqual(in_context(BY_KEY["wind"],"从战桥到小屿山再去54广场"),"从栈桥到小鱼山再去五四广场")
+        self.assertEqual(in_context(BY_KEY["wind"],"我想去牢山"),"我想去崂山")
         self.assertEqual(in_context(BY_KEY["taoist"],"我想要一座小屿山"),"我想要一座小屿山")
 
     def test_group_refusals_and_short_commands(self):
@@ -318,37 +326,19 @@ class DialogueTests(unittest.TestCase):
         self.assertNotIn("placeholder",repr(vars(station.visits[visit])))
 
 
-@unittest.skipUnless((ASR/"model.int8.onnx").is_file() and all(p.is_file() for p in VOICE_FILES),"Optional speech models")
+@unittest.skipUnless((ASR/"model.int8.onnx").is_file() and SILERO.is_file(),"Optional speech models")
 class AudioTests(unittest.TestCase):
-    def test_tiny_trailing_burst_is_not_a_second_syllable(self):
-        from knock.dialogue import release_tail
-        import numpy as np
-        base=np.ones(24000,dtype=np.float32)*.1
-        tail=np.concatenate([base,np.zeros(1200),np.ones(1300)*.15])
-        self.assertEqual(len(release_tail(tail,24000)),25200)
-        longer=np.concatenate([base,np.zeros(1600),np.ones(3600)*.2])
-        self.assertEqual(len(release_tail(longer,24000)),len(longer))
-
-    def test_live_reply_voice_is_conditioned_only_on_the_character(self):
-        import io
-        import numpy as np
+    def test_new_replies_are_local_captions_only(self):
         engine=Conversation()
         try:
             for resident in RESIDENTS:
-                text,reference,rate,speed=engine.reference(resident.key)
-                self.assertIn(text,resident.lines().values())
-                self.assertEqual(rate,24000)
-                self.assertGreater(len(reference),rate)
                 signal=Signal("talk")
-                # No browser is polling the test harness while the CPU renders PCM.
-                signal.refresh=time.monotonic()+40
                 result=engine.reply(resident,[{"wind":"栈桥","brewer":"老师","taoist":"好梦","gull":"苹果"}[resident.key],
                     {"wind":"崂山","brewer":"队友","taoist":"健康","gull":"西瓜"}[resident.key]],2,signal)
                 self.assertEqual(result["engine"],"local")
-                with wave.open(io.BytesIO(base64.b64decode(result["wave"]))) as stream:
-                    x=np.frombuffer(stream.readframes(stream.getnframes()),"<i2")
-                    self.assertTrue(1 < len(x)/stream.getframerate() < 16)
-                    self.assertTrue(1000 < np.abs(x).max() < 32000)
+                self.assertTrue(result["line"])
+                self.assertNotIn("wave",result)
+                self.assertNotIn("field",result)
         finally:
             engine.close()
 

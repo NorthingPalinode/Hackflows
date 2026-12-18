@@ -1,5 +1,6 @@
 """Loopback-only station. The default demo uses no sensors, network or credentials."""
 import argparse
+import hashlib
 import json
 import mimetypes
 import threading
@@ -12,12 +13,25 @@ from urllib.parse import parse_qs, urlsplit
 
 from .board import BoardLink, Busy, ROOT
 from .lines import GREETINGS
+from .encounter import select_question
+from .eleven import MODEL, fingerprint
 from .preview import Preview
 from .story import BY_KEY, MODELS, RESIDENTS, Visit
 
 APP = "knock-qingdao-v6"
 WEB = ROOT / "web"
-ASSETS = {"/": WEB / "index.html", "/voices/qingdao.wav": ROOT / "samples/qingdao.wav"}
+ASSETS = {"/": WEB / "index.html"}
+AUDIO = WEB / "voices" / "eleven"
+def approved_voices():
+    try:
+        manifest = json.loads((AUDIO / "cast.json").read_text("utf-8"))
+    except (OSError,ValueError):
+        return {}
+    return manifest["lines"] if manifest.get("model")==MODEL else {}
+
+CAST_LINES=approved_voices()
+SPOKEN=[]
+TOTAL=0
 for name in ("camera.js", "room.css", "room.js", "studio.js", "actor.js", "effects.js", "ticket.js",
              "sound.js", "props.js", "scenes/rehearsal.png", "visit.css", "vendor/scene.js", "vendor/qr.js", "scenes/porch.webp"):
     ASSETS["/" + name] = WEB / name
@@ -25,9 +39,16 @@ for person in RESIDENTS:
     for ext, folder in (("webp", "scenes"), ("png", "portraits")):
         asset = f"{folder}/{person.key}.{ext}"
         ASSETS["/" + asset] = WEB / asset
-    for field in [*person.lines(), *(f'hello_{c}' for c in GREETINGS[person.key])]:
-        asset = f"voices/{person.key}-{field}.wav"
-        ASSETS["/" + asset] = WEB / asset
+    scripted = {**person.lines(), **{"hello_"+tag:line for tag,line in GREETINGS[person.key].items()}}
+    for field,text in scripted.items():
+        TOTAL+=1
+        clip=person.key+"-"+field
+        record=CAST_LINES.get(clip)
+        path=AUDIO/(clip+".wav")
+        if (record and record["script"]==fingerprint(person.key,text)
+                and path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==record["wave"]):
+            ASSETS["/voices/"+clip+".wav"] = path
+            SPOKEN.append(clip)
     ASSETS[f"/models/{person.key}.glb"] = ROOT / "ip设计参考" / (MODELS[person.key] + "3d模型.glb")
 for icon in (WEB / "icons").glob("*.svg"):
     ASSETS["/icons/" + icon.name] = icon
@@ -38,6 +59,7 @@ class Signal(threading.Event):
     def __init__(self, op=None):
         super().__init__()
         self.op = op
+        self.question = None
         self.marker = ""
         self.refresh = time.monotonic()
         self.started = None
@@ -119,6 +141,8 @@ class Station:
         self.visits = OrderedDict()
         self.active = {}
         self.viewer = None
+        self.recent = {}
+        self.prompt = None
         self.lock = threading.Lock()
 
     @property
@@ -139,6 +163,7 @@ class Station:
                          lastMotion=last.motion if last else None,
                          completed=sum(v.ticket is not None for v in self.visits.values()))
         return dict(app=APP, mode=self.mode, online=self.online, state=state,
+                    speech={"model":MODEL,"clips":SPOKEN,"total":TOTAL},
                     preview=self.mode!="demo" and (isinstance(self.board,BoardLink) or hasattr(self.board,"stream")),
                     conversation=self.conversation.capability if self.conversation else "off",
                     dialogueEngine=getattr(getattr(self.conversation,"chat",None),"backend","off"),
@@ -168,6 +193,8 @@ class Station:
                     if key in self.active:
                         self.active[key].set()
                     self.viewer.close()
+                if self.prompt and self.prompt[0]==key:
+                    self.prompt=None
                 return {"event":"closed"}
             if action=="cancel":
                 if key in self.active:
@@ -230,6 +257,9 @@ class Station:
                     return {"event":"consent_required"}
                 visit.photo_done = True
             stop = self.active[key] = Signal(action)
+            if action=="talk" and self.prompt and self.prompt[0]==key:
+                stop.question=self.prompt[1]
+                self.prompt=None
         try:
             if action=="talk" and self.conversation:
                 stop.turn = self.conversation.listen(visit.party)
@@ -255,13 +285,11 @@ class Station:
                     return dict(event="open",resident=found.key,entry=visit.entry)
                 if action=="party" and event=="group":
                     visit.party = result["count"] if result.get("count") in (1,2,3) else 0
-                    event_data = dict(event="group",count=visit.party)
-                    colour = result.get("cue")
-                    if visit.party==1 and colour in GREETINGS[visit.resident.key]:
-                        field = "hello_"+colour
-                        if ASSETS[f"/voices/{visit.resident.key}-{field}.wav"].is_file():
-                            event_data.update(field=field,line=GREETINGS[visit.resident.key][colour])
-                    return event_data
+                    person=visit.resident
+                    field,line=select_question(person,visit.party,result,self.recent.get(person.key))
+                    self.recent[person.key]=field
+                    self.prompt=(key,line) if field.startswith("hello_") else None
+                    return dict(event="group",count=visit.party,field=field,line=line)
                 if action=="talk":
                     if event=="declined":
                         visit.photo_done = True

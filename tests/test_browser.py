@@ -270,8 +270,8 @@ class BrowserTests(unittest.TestCase):
                     for marker in ("ready","speaking","next","thinking","voicing"):
                         stop.report(marker)
                         if stop.wait(.45):return {"event":"cancelled"}
-                    # Same on-the-wire format as a locally synthesized free reply.
-                    clip=ASSETS["/voices/gull-talk_grill.wav"].read_bytes()
+                    # A stray legacy payload must never be played as a character voice.
+                    clip=ASSETS["/voices/gull-invite.wav"].read_bytes()
                     return {"event":"answered","index":0,"parts":1,"engine":"local",
                             "wave":base64.b64encode(clip).decode("ascii"),"line":"测试回应，来自本地语音。"}
                 if action!="booth":
@@ -311,8 +311,10 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.observe("document.getElementById('caption').textContent"),GREETINGS[person.key]["red"])
         self.observe_selector("body[data-hearing='voicing']")
         self.assertNotIn("轮到你", self.observe("document.getElementById('caption').textContent"))
+        self.phase("answer",8000)
+        self.assertIn("测试回应",self.observe("document.getElementById('caption').textContent"))
         self.phase("offer",30000)
-        self.assertEqual(self.observe("window.dynamicLines"),[["running","测试回应，来自本地语音。"]])
+        self.assertEqual(self.observe("window.dynamicLines"),[])
         self.assertFalse(any("-undefined.wav" in request for request in self.requests))
         self.observe_selector("#checks>div:nth-child(2)")
         self.assertTrue(self.observe("document.getElementById('mirror').hidden"))

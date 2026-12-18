@@ -4,6 +4,7 @@ import json
 import re
 import time
 import urllib.request
+import urllib.error
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -32,7 +33,7 @@ class SpeechError(Exception):
     pass
 
 
-def synthesize(key, person, line, timeout=60):
+def synthesize(key, person, line, timeout=150, *, receipt=None):
     if not key or not line or len(line)>120:
         raise SpeechError("invalid input")
     deadline = time.monotonic()+timeout
@@ -51,17 +52,31 @@ def synthesize(key, person, line, timeout=60):
         if not raw or len(raw)>4000000:
             raise SpeechError("bad response size")
         return json.loads(raw) if auth else raw
-    submission = fetch(ENDPOINT,json.dumps(body(person,line),ensure_ascii=False).encode())
-    state = submission.get("data") or submission
-    task = state.get("task_id") or state.get("id")
+    if receipt and receipt.is_file():
+        task=receipt.read_text("ascii").strip()
+    else:
+        submission = fetch(ENDPOINT,json.dumps(body(person,line),ensure_ascii=False).encode())
+        state = submission.get("data") or submission
+        task = state.get("task_id") or state.get("id")
     if not re.fullmatch("[A-Za-z0-9_-]{1,180}",str(task or "")):
         raise SpeechError("missing task")
+    if receipt:
+        receipt.write_text(task,encoding="ascii")
     while True:
-        time.sleep(.65)
-        info = fetch(ENDPOINT+"/"+task)
+        time.sleep(1.5)
+        try:
+            info = fetch(ENDPOINT+"/"+task)
+        except urllib.error.HTTPError:
+            raise
+        except (OSError,TimeoutError):
+            if time.monotonic()>=deadline:
+                raise
+            continue
         result = info.get("data") or info
         status = str(result.get("status","")).lower()
         if status in ("failed","error","cancelled","canceled"):
+            if receipt:
+                receipt.unlink(missing_ok=True)
             raise SpeechError("task failed")
         if status in ("completed","succeeded","success"):
             outputs = result.get("outputs") or []

@@ -2,7 +2,7 @@ import { ambience } from './effects.js'
 import { picture, ticketImage, saveCanvas, collection, collect, drawCode } from './ticket.js'
 import { camera } from './camera.js'
 import { studio } from './studio.js'
-import { initSound, toggleSound, prime, say, sound, stopVoice } from './sound.js'
+import { setCast, initSound, toggleSound, prime, say, sound, stopVoice } from './sound.js'
 
 const $ = id => document.getElementById(id)
 const body = document.body
@@ -196,10 +196,10 @@ function monitor(v,op,token){
           source(label+' · 正在准备回应')
           timing()
         }else{
-          $('caption').textContent=speaking?'我在听，慢慢说':next?(another?'下一位想说什么？':'听到啦'):'轮到你啦，直接说就好'
+          $('caption').textContent=speaking?'我在听，慢慢说':next?(another?'下一位想说什么？':'听到啦'):'现在可以说话啦'
           if(speaking||next)timing()
           $('hint').textContent=next?(another?'同伴可以接着说，没人说就继续':'还可以继续说'):v.party>1?'请轮流说 · 可说“跳过”或“不拍照”':'可说“跳过”或“不拍照”'
-          if(!speaking&&!next&&v.question)$('caption').textContent=v.question.split(/[！。，]/).filter(Boolean).at(-1)
+          if(!speaking&&!next&&v.question)$('caption').textContent=v.question.split(/[！。]/).filter(Boolean).at(-1)
         }
       }else if(op==='gesture'&&marker){
         gauges(packet.checks)
@@ -443,9 +443,9 @@ async function question(v){
       return
     }
     if(result.event==='answered'){
+      source(announcements[status.mode]+(status.speech?.clips?.includes(person.key+'-'+result.field)?' · 正在回应':' · 字幕回应'))
       enter('answer',result.line)
-      const length=await say(person.key,result.field,result.line,speed===1,result.wave)
-      result.wave=null
+      const length=await say(person.key,result.field,result.line,speed===1)
       await wait(v,Math.max(length,1900))
       return
     }
@@ -584,6 +584,7 @@ async function offerPhoto(v) {
     const view=await studio(r,$('viewfinder'),actors,!!v.rehearsal)
     stillHere(v)
     v.studio=view
+    source(v.rehearsal?'自动彩排 · 合影示意':announcements[status.mode]+' · 合影邀请',!v.rehearsal)
     $('studioCaption').textContent=v.rehearsal?'合影示意':'正在等待画面'
     if(v.rehearsal){
       const art=await picture('/scenes/rehearsal.png')
@@ -690,7 +691,7 @@ async function modal(id){
   }
   if(id==='help'){
     $('device').textContent=(status.mode==='demo'?'本机彩排，不启用传感器。':announcements[status.mode]+'互动，现场识别敲击和手势。')+
-      (status.mode==='demo'?'彩排用模拟对话与示意图。':'前台持续显示本机镜像，敲门和回答时启用麦克风。可说“关掉摄像头”。')
+      (status.mode==='demo'?'彩排用模拟对话与示意图。':'前台持续显示本机镜像，敲门和回答时启用麦克风。可说“关掉摄像头”。')+` ElevenLabs · ${status.speech.clips.length}/${status.speech.total} 句，未配音时显示字幕。`
     return
   }
   const album=collection(), list=$('collection')
@@ -761,6 +762,7 @@ async function boot(){
     const info=await stationInfo()
     people=info.residents
     status=info
+    setCast(info.speech)
     auto=info.mode==='demo'&&params.get('mode')!=='manual'
     if(info.mode==='demo'){
       const key=params.get('ip')

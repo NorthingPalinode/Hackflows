@@ -118,18 +118,20 @@ def run(engine, board=None):
         if answer.get("event")!="answered" or len(heard)!=count:
             raise AssertionError((key,heard,answer.get("event")))
         said=answer.get("line") or r.lines()[answer["field"]]
-        response=base64.b64decode(answer["wave"]) if answer.get("wave") else (
-            ROOT/"web/voices"/(key+"-"+answer["field"]+".wav")).read_bytes()
+        def recording(field):
+            path=ROOT/"web/voices/eleven"/f"{key}-{field}.wav"
+            return path.read_bytes() if path.is_file() else None
+        response=recording(answer.get("field"))
         greeting={1:"hello",2:"pair",3:"trio"}[count]
-        act=(ROOT/"web/voices"/f"{key}-{greeting}.wav").read_bytes()
+        act=recording(greeting)
         entry=dict(role=r.name, greeting=r.lines()[greeting], guests=phrases, heard=heard,
                    normalized=[in_context(r,x) for x in heard],
                    answer=said, engine=answer["engine"], seconds=elapsed)
         print(entry,flush=True)
         report.append(entry)
-        (OUT/f"reply-{key}.wav").write_bytes(response)
+        if response:(OUT/f"reply-{key}.wav").write_bytes(response)
         output.extend(bytes(48000))
-        output.extend(bytes(22560).join(pcm(x,24000) for x in [act,*guests,response]))
+        output.extend(bytes(22560).join(pcm(x,24000) for x in [act,*guests,response] if x))
         output.extend(bytes(19200))
     with wave.open(str(OUT/"dialogue.wav"),"wb") as f:
         f.setparams((1,2,24000,0,"NONE","NONE"))

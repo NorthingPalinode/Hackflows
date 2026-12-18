@@ -63,14 +63,14 @@ def main():
         open_stage(port, mode)
         return
     if mode == "desktop":
-        print("真人模式会按阶段使用本机麦克风和摄像头，语音与手势在本机处理。")
+        print("真人模式在前台持续显示本机预览，按环节使用麦克风，语音与手势在本机处理。")
         from knock.desktop import HANDS, MODELS
         if not HANDS.is_file() or not (MODELS / "yunet.onnx").is_file():
             sys.exit("缺少离线感知模型。请先按 README 的重装说明准备好模型。")
     if mode!="demo":
-        from knock.dialogue import ASR, SILERO, VOICE_FILES
+        from knock.dialogue import ASR, SILERO
         from knock.local_chat import WEIGHTS, EXE
-        if not all(p.is_file() for p in [ASR/"model.int8.onnx",SILERO,*VOICE_FILES,EXE,WEIGHTS]):
+        if not all(p.is_file() for p in [ASR/"model.int8.onnx",SILERO,EXE,WEIGHTS]):
             print("离线对话模型不完整，当前只能使用部分互动功能。请按 README 安装本机模型。")
     sensors = device(args)
     print("F1 查看展台操作。关闭展台会停止采集，在终端按 Ctrl+C 结束服务。")
