@@ -261,6 +261,10 @@ class BrowserTests(unittest.TestCase):
         p.locator("#book").wait_for()
         self.assertEqual(p.locator("#collection details").count(), 3)
         self.assertEqual(p.locator("#collection canvas").count(), 1)
+        # Esc with a dialog open only closes it; the group keeps its stamps.
+        p.keyboard.press("Escape")
+        p.locator("#book").wait_for(state="hidden")
+        self.assertTrue(self.server.station.sessions)
         p.keyboard.press("Escape")
         self.phase("door")
         self.assertEqual(p.locator(".slot.met,.pane.met,#collection details").count(), 0)
@@ -341,10 +345,13 @@ class BrowserTests(unittest.TestCase):
         p.wait_for_timeout(340)
         self.assertEqual(self.observe(pixel+"[0]"), red)
         self.assertFalse(self.server.station.active)
-        with p.expect_download() as dl:
-            p.keyboard.press("s")
-        with Image.open(dl.value.path()) as shot:
-            self.assertEqual(shot.size, (1600, 960))
+        # Visitor photos are never saved to the kiosk: no button, and "s" does nothing.
+        downloads = []
+        p.on("download", downloads.append)
+        p.keyboard.press("s")
+        p.wait_for_timeout(500)
+        self.assertEqual(downloads, [])
+        self.assertTrue(p.locator("#photoSave").is_hidden())
         p.keyboard.press("Space")
         self.phase("stamp")
         self.assertEqual(p.locator("#viewfinder").evaluate("el=>el.width"), 1)

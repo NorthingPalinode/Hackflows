@@ -91,7 +91,7 @@ function map(ring){
 }
 
 export function finale({ring,script},group,speed){
-  const stamps=ring.map((key,i)=>`<div><div class="imprint">${seal(script[key],group.stamps[key].date)}</div>${'①②③④'[i]} ${stops[i]}</div>`).join('')
+  const stamps=ring.map((key,i)=>`<div><div class="imprint">${seal(script[key],group.stamps[key]?.date||'')}</div>${'①②③④'[i]} ${stops[i]}</div>`).join('')
   const friends=ring.map(k=>`<img class="friend" alt="" src="${portraitPath(k)}">`).join('')
   notebook.innerHTML=`<div class="page"><div class="kick">我的青岛手账 · 路线示意</div>
       <h2>四个章，一条路线</h2>${map(ring)}</div>
@@ -117,5 +117,6 @@ export function collection({script,ring},group){
       ${cards(person,group).map(c=>`<details><summary>${c.title}</summary><img src="${c.art}" alt=""><p>${c.body}</p></details>`).join('')}</section>`
   }).join('')
   if(!box.childElementCount)box.textContent='敲两下门，来收第一张知识卡吧。'
+  for(const img of box.querySelectorAll('img'))img.addEventListener('error',()=>img.remove(),{once:true})
   for(const el of box.querySelectorAll('canvas'))drawCode(el,pageText(script[el.parentElement.dataset.key],group))
 }

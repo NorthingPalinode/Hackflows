@@ -52,7 +52,7 @@ function enter(name,index){
   $('mini').hidden=!visit?.camera||studio||['offer','stamp','finale','return','opening'].includes(name)
   $('mirror').hidden=!studio
   $('countdown').hidden=name!=='countdown'
-  $('photoSave').hidden=name!=='postcard'||visit.demo
+  $('photoSave').hidden=true // Visitor photos are never written to the kiosk's disk.
   $('heading').hidden=!['intro','greeting'].includes(name)
   $('dialogue').hidden=(studio&&name!=='invite')||['opening','stamp','door','return','finale','paused'].includes(name)
   $('slip').hidden=name!=='answer'
@@ -580,7 +580,6 @@ async function photo(v){
     enter('postcard',3)
     source(v.demo?'彩排示意 · 无采集':'合影仅本次可见')
     $('studioCaption').textContent=v.demo?'相遇在青岛':'可用手机拍下合影 · 16 秒后清除画面'
-    if(!v.demo)$('photoSave').onclick=()=>saveCanvas($('viewfinder'),'青岛合影-'+Date.now())
     await wait(v,v.demo?4600:16000,true)
   }catch(e){
     check(v)
@@ -723,15 +722,15 @@ addEventListener('keydown',event=>{
   const dialog=document.querySelector('dialog[open]')
   if(key==='escape'){
     event.preventDefault()
-    dialog?.close()
-    reset()
+    // With a dialog open, Esc only closes it; the visitors' journey is kept.
+    if(dialog)dialog.close()
+    else reset()
     return
   }
   if(dialog||document.hidden)return
   if(key==='f1'){event.preventDefault();modal('help')}
   else if(key==='m')toggleSound()
   else if(key==='b')modal('book')
-  else if(key==='s'&&phase==='postcard'&&!visit.demo)$('photoSave').click()
   else if(key===' '||key==='enter'){
     if(key==='enter'&&document.activeElement.matches('button'))return
     event.preventDefault()
