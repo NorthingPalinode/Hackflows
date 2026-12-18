@@ -210,7 +210,8 @@ class ScriptTests(unittest.TestCase):
                 self.assertEqual(text.count("“"), text.count("”"))
                 # Years and measured amounts are written as digits now that nothing is spoken.
                 self.assertIsNone(re.search("[零〇一二三四五六七八九十百千两]{2,}多?[年米吨岁只]", text))
-                self.assertIsNone(re.search("干杯|干了|开瓶|哈啤酒", text))
+                # No toasting or "bottoms up" prompts. The dialect line 哈啤酒，吃嘎啦 stays by owner's choice.
+                self.assertIsNone(re.search("干杯|干了|开瓶", text))
 
     def test_card_copy_and_sources(self):
         cards = {cid: card for script in SCRIPTS.values() for cid, card in script["cards"].items()}
