@@ -19,7 +19,7 @@ def running(port, mode):
     try:
         client.request("GET", "/api/status")
         response = client.getresponse()
-        data = json.loads(response.read(24576))
+        data = json.loads(response.read(256 * 1024))
         return (response.status == 200 and data.get("app") == APP
                 and data.get("mode") == mode)
     except (OSError, ValueError, AttributeError):
@@ -70,7 +70,7 @@ def main():
     if mode!="demo":
         from knock.dialogue import ASR, SILERO
         from knock.local_chat import WEIGHTS, EXE
-        if not all(p.is_file() for p in [ASR/"model.int8.onnx",SILERO,EXE,WEIGHTS]):
+        if not all(p.is_file() for p in [ASR/"model.int8.onnx",ASR/"tokens.txt",SILERO,EXE,WEIGHTS]):
             print("离线对话模型不完整，当前只能使用部分互动功能。请按 README 安装本机模型。")
     sensors = device(args)
     print("F1 查看展台操作。关闭展台会停止采集，在终端按 Ctrl+C 结束服务。")

@@ -1,8 +1,5 @@
-// Print at full resolution. Source media is the same GLB portrait and location as the visit.
 import qr from './vendor/qr.js'
-const inks = {gull:'#124956',brewer:'#653715',taoist:'#183f42',wind:'#392f59'}
-const red='#9c311c', gold='#b78949', paper='#ffedc8'
-const serif='"STZhongsong","Songti SC",SimSun,serif'
+import { icon, seal, portraitPath } from './graphics.js'
 const assets=new Map()
 
 export function picture(path) {
@@ -21,15 +18,28 @@ export function saveCanvas(canvas,name) {
   link.click()
 }
 
-export function drawCode(canvas,ticket) {
-  // Text QR only. No login, URL, photo, local file path or hosted visitor record.
-  const text=['青岛 · 叩门有礼'+(ticket.entry==='demo'?'（彩排）':''),
-    ticket.resident+'｜'+ticket.gift,ticket.note,ticket.code+'  '+ticket.issued].join('\n')
-  const bytes=new TextEncoder().encode(text)
-  const code=qr(8,'M')
-  code.addData(String.fromCharCode(...bytes),'Byte')
+
+const stops=['栈桥','五四广场','崂山','登州路']
+const transport=['3 号线青岛站','2 / 3 / 8 号线','4 号线大河东站','2 号线利津路站']
+const fields=[['where','去处','pin'],['how','怎么去','train'],['when','什么时候','cal'],['tip','小贴士','tip'],['walk','顺路走走','walk']]
+
+function cards(person,group){
+  return group.cards.filter(id=>person.cards[id]).map(id=>person.cards[id])
+}
+
+// Only authored travel text and the station receipt are allowed into the QR.
+function pageText(person,group,abridged=false){
+  const stamp=group.stamps[person.key]
+  const guide=fields.map(([key])=>person.stamp[key])
+  const facts=cards(person,group).map(c=>abridged?c.big+c.unit+' · '+c.title:c.big+c.unit+'｜'+c.title+'\n'+c.body)
+  return [person.stamp.gift, ...guide,...facts,...(abridged?[]:[stamp.note,stamp.date+' '+stamp.code])].join('\n')
+}
+
+export function drawCode(canvas,text){
+  const code=qr(0,'L')
+  code.addData(String.fromCharCode(...new TextEncoder().encode('叩门有礼 · 青岛\n'+text)),'Byte')
   code.make()
-  const n=code.getModuleCount(), pitch=8
+  const n=code.getModuleCount(), pitch=6
   canvas.width=canvas.height=(n+8)*pitch
   const c=canvas.getContext('2d')
   c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height)
@@ -39,106 +49,73 @@ export function drawCode(canvas,ticket) {
   }
 }
 
-export function paperStock(ctx,width,height) {
-  ctx.fillStyle=paper
-  ctx.fillRect(0,0,width,height)
-  // Deterministic flecks keep the on-screen stock identical to the download.
-  let seed=21273
-  function rnd(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
-  ctx.fillStyle='#83381718'
-  for(let i=0;i<12000;i++) ctx.fillRect(rnd()*width,rnd()*height,1+3*rnd(),.5+rnd())
+const canvas='<canvas role="img" aria-label="离线文字二维码"></canvas>'
+const scanButton='<button aria-label="切换二维码大小" aria-expanded="false">'+canvas+'</button>'
+const notebook=document.getElementById('notebook')
+
+export function travelPage(person,group){
+  const receipt=group.stamps[person.key]
+  const rows=fields.map(([key,title,image])=>
+    `<div><i>${icon[image]}</i><p><b>${title}</b>${person.stamp[key]}</p></div>`).join('')
+  notebook.innerHTML=`<div class="page">
+      <div class="kick">青岛手账 · 第 ${group.met.length} 站</div><h2>${person.place}</h2>
+      <div class="imprint">${seal(person,receipt.date)}</div>
+      <p class="note">${receipt.note}<small>—— ${person.name}</small></p>
+    </div><div class="page right">
+      <div class="kick">${person.stamp.gift} · 游玩卡</div>
+      <div class="info">${rows}</div>
+      <div class="qrrow">${scanButton}<p>扫码带走这一页<small>游玩卡和三个小知识<br>纯文字 · 点码放大</small></p></div>
+    </div>`
+  drawCode(notebook.querySelector('canvas'),pageText(person,group))
 }
 
-function line(ctx,x,y,x2,y2,w=2,color=gold) {
-  ctx.strokeStyle=color
-  ctx.lineWidth=w
-  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke()
+function map(ring){
+  const paths=['M103 470 Q199 410 302 442','M302 442 Q437 395 524 165','M524 165 Q295 37 148 236','M148 236 Q82 337 103 470']
+  const pts=[[103,470,30,552],[302,442,239,524],[524,165,324,196],[148,236,39,111]]
+  return `<svg class="route" viewBox="0 0 620 667" role="img" aria-label="栈桥、五四广场、崂山、登州路路线示意图">
+    <defs><mask id="drawing">
+      ${paths.map(d=>`<path class="trace" d="${d}" fill="none" stroke="white" stroke-width="10" pathLength="1" stroke-dasharray="1"/>`).join('')}
+    </mask></defs>
+    <path d="M0 488 Q196 481 306 460 T620 262 V667 H0Z" fill="#bce0de"/>
+    <path d="M0 488 Q196 481 306 460 T620 262" fill="none" stroke="#558d85" stroke-width="4"/>
+    <path d="M427 154 L488 51 L534 105 L557 71 L608 150 M436 543 q19 -10 38 0 t38 0 M467 409 q19 -10 38 0 t38 0 M47 623 q19 -10 38 0 t38 0" stroke-linecap="round" fill="none" stroke="#578e87" stroke-width="4"/>
+    <text x="276" y="625" font-size="28" fill="#427e79" letter-spacing="16">黄 海</text>
+    <path d="${paths.join(' ')}" fill="none" stroke="#be392b" stroke-width="5" stroke-dasharray="13 11" mask="url(#drawing)"/>
+    ${pts.map(([x,y,tx,ty],i)=>`<circle cx="${x}" cy="${y}" r="46" stroke="#be392b" stroke-width="4" fill="#fff9eb"/>
+      <image href="${portraitPath(ring[i])}" x="${x-47}" y="${y-47}" width="94" height="94"/>
+      <g transform="translate(${tx} ${ty})" stroke="#fcf6e7" stroke-width="7" paint-order="stroke" fill="#193e39">
+        <text font-family="Noto Serif SC,serif" font-weight="900" font-size="30">${'①②③④'[i]} ${stops[i]}</text>
+        <text y="32" font-size="21">${transport[i]}</text>
+      </g>`).join('')}
+    </svg>`
 }
 
-function seal(c, text, x, y) {
-  c.save();c.translate(x,y);c.rotate(-.135)
-  c.strokeStyle=red
-  c.fillStyle='#ffedcced'
-  for(const radius of [92,81]){
-    c.beginPath();c.arc(0,0,radius,0,Math.PI*2)
-    if(radius===92)c.fill()
-    c.lineWidth=radius===92?6:2;c.stroke()
+export function finale({ring,script},group,speed){
+  const stamps=ring.map((key,i)=>`<div><div class="imprint">${seal(script[key],group.stamps[key].date)}</div>${'①②③④'[i]} ${stops[i]}</div>`).join('')
+  const friends=ring.map(k=>`<img class="friend" alt="" src="${portraitPath(k)}">`).join('')
+  notebook.innerHTML=`<div class="page"><div class="kick">我的青岛手账 · 路线示意</div>
+      <h2>四个章，一条路线</h2>${map(ring)}</div>
+    <div class="page right"><div class="stamps">${stamps}</div>
+      <div class="qrrow">${scanButton}<p>扫码带走四站路线<small>12 个知识点 · 4 张游玩卡<br>崂山建议单独留一天<br>点码放大</small></p></div>
+    </div>${friends}`
+  for(const [i,el] of notebook.querySelectorAll('.friend').entries()){
+    el.style.left=[-110,1590,1590,-110][i]+'px'
+    el.style.bottom=[350,382,90,69][i]+'px'
+    el.style.height=[327,246,268,303][i]+'px'
   }
-  c.fillStyle=red;c.textAlign='center'
-  c.font='bold 23px Georgia';c.fillText('QINGDAO',0,-40)
-  c.font='bold 53px '+serif;c.fillText(text,0,18)
-  line(c,-46,35,46,35,2,red)
-  c.font='bold 22px '+serif;c.fillText('叩门有礼',0,61)
-  c.restore()
+  for(const [i,el] of notebook.querySelectorAll('.trace').entries())el.style.animationDelay=(.6+i*.86)/speed+'s'
+  for(const [i,el] of notebook.querySelectorAll('.imprint').entries())el.style.animationDelay=(.86+i*.86)/speed+'s'
+  drawCode(notebook.querySelector('canvas'),ring.map(k=>pageText(script[k],group,true)).join('\n\n'))
 }
 
-export async function ticketImage(ticket,person) {
-  const [scene,portrait]=await Promise.all([picture('/scenes/'+person.key+'.webp'),picture('/portraits/'+person.key+'.png')])
-  const canvas=document.createElement('canvas')
-  const w=canvas.width=1600, h=canvas.height=768
-  const c=canvas.getContext('2d')
-  const ink=inks[person.key]
-  paperStock(c,w,h)
-  const label=(s,x,y,font,color=ink,max=1400)=>{
-    c.fillStyle=color; c.font=font; c.fillText(s,x,y,max)
-  }
-  c.save()
-  c.beginPath();c.rect(37,328,1086,403);c.clip()
-  c.globalCompositeOperation='multiply'
-  c.filter='saturate(.82) contrast(1.07)'
-  c.drawImage(scene,37,260,1086,611)
-  c.filter='none';c.globalCompositeOperation='source-over'
-  const wash=c.createLinearGradient(0,328,0,530)
-  wash.addColorStop(0,paper);wash.addColorStop(.41,'#ffedc8d1');wash.addColorStop(1,'#ffedc800')
-  c.fillStyle=wash;c.fillRect(37,328,1086,203)
-  c.restore()
-  for(const [offset,width] of [[19,6],[32,2]]) {
-    c.strokeStyle=ink;c.lineWidth=width;c.strokeRect(offset,offset,w-2*offset,h-2*offset)
-  }
-  line(c,1124,34,1124,734,2,ink)
-  c.setLineDash([12,10]);line(c,1154,0,1154,h,3,ink);c.setLineDash([])
-  c.fillStyle='#000'
-  c.globalCompositeOperation='destination-out'
-  for(const [x,y,r] of [[1154,0,31],[1154,h,31],[0,h/2,25],[w,h/2,25]]){
-    c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()
-  }
-  c.globalCompositeOperation='source-over'
-  label('叩门有礼',76,107,'bold 43px '+serif,red)
-  line(c,275,90,361,90,3,red)
-  label(ticket.entry==='demo'?'青岛纪念票 · 彩排':'青岛纪念票',390,104,'bold 35px '+serif,red)
-  c.textAlign='right'
-  label(ticket.issued.replaceAll('-',' . '),1070,104,'32px Georgia',red)
-  c.textAlign='left'
-  line(c,76,134,1069,134)
-  label(person.gift,71,302,'bold 154px '+serif)
-  label(ticket.note,80,383,'bold 41px '+serif,ink,916)
-  seal(c,ticket.response==='skip'?'到访':person.seal,959,264)
-  c.textAlign='center'
-  label('Q I N G D A O',1361,104,'bold 31px Georgia',red)
-  c.save()
-  c.beginPath();c.arc(1361,297,162,0,Math.PI*2)
-  c.fillStyle='#fff8e4';c.fill();c.lineWidth=3;c.strokeStyle=gold;c.stroke();c.clip()
-  const size=({brewer:431,gull:458,taoist:393,wind:370})[person.key]
-  c.drawImage(portrait,1361-size/2,303-size/2,size,size)
-  c.restore()
-  label(person.name,1361,526,'bold 54px '+serif)
-  label(ticket.choice?'「'+ticket.choice+'」':person.place,1361,592,'bold 36px '+serif,red,351)
-  line(c,1208,630,1516,630)
-  label(ticket.code,1361,694,'33px Georgia',ink,343)
-  return canvas
-}
-
-const storageKey='qingdao.stubs.v3'
-export function collection(){
-  try {
-    const entries=JSON.parse(localStorage.getItem(storageKey))
-    return entries&&typeof entries==='object'?entries:{}
-  } catch { return {} }
-}
-
-export function collect(key,ticket){
-  if (ticket.entry==='demo' || ticket.response==='demo') return
-  const records=collection()
-  records[key]=ticket
-  try { localStorage.setItem(storageKey,JSON.stringify(records)) } catch { /* Storage is optional. */ }
+export function collection({script,ring},group){
+  const box=document.getElementById('collection')
+  box.innerHTML=ring.filter(k=>group.stamps[k]||cards(script[k],group).length).map(k=>{
+    const person=script[k],stamp=group.stamps[k]
+    return `<section data-key="${k}"><h3>${person.place}</h3>
+      ${stamp?`<p>${stamp.note}</p>${canvas}`:''}
+      ${cards(person,group).map(c=>`<details><summary>${c.title}</summary><img src="${c.art}" alt=""><p>${c.body}</p></details>`).join('')}</section>`
+  }).join('')
+  if(!box.childElementCount)box.textContent='敲两下门，来收第一张知识卡吧。'
+  for(const el of box.querySelectorAll('canvas'))drawCode(el,pageText(script[el.parentElement.dataset.key],group))
 }

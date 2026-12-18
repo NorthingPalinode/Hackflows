@@ -109,8 +109,8 @@ function ribbons(c,w,h,t,u) {
   c.globalAlpha=ease(p*5)*ease((1-p)*4)
   for (const direction of [1,-1]) {
     const width=u*.039
-    const x=i=>w/2+direction*u*(i*.98+.055*cos(t*3+4*i))
-    const y=i=>h*.62+u*(-i*.37+.106*sin(t*4-i*8+direction))
+    const x=i=>w/2+direction*u*(.194+i*.86+.035*cos(t*3+4*i))
+    const y=i=>h*.70+u*(-i*.37+.073*sin(t*4-i*8+direction))
     const spread=i=>width*(1-i)*(.68+.37*sin(t*3+5*i))
     const end=ease(p*2)
     c.fillStyle=direction>0?'#ee3326':'#ff8456'
@@ -148,7 +148,7 @@ function sparks(c,w,h,t,u) {
 export function ambience(canvas){
   const c=canvas.getContext('2d')
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
-  let phase='door', key='door', born=performance.now(), last=0, width,height,unit
+  let speed=1,phase='door', key='door', born=performance.now(), last=0, width,height,unit
   function resize(){
     const ratio=Math.min(1.4,devicePixelRatio)
     width=innerWidth;height=innerHeight;unit=Math.min(width,height)
@@ -160,9 +160,14 @@ export function ambience(canvas){
     if(document.hidden || reduce.matches || now-last<31) return
     last=now
     c.clearRect(0,0,width,height)
-    if(['postcard','countdown','capture'].includes(phase))return
-    const t=(now-born)/1000
+    if(['pose','postcard','countdown','stamp','finale','paused'].includes(phase))return
+    const t=(now-born)/1000*speed
     drift(c,width,height,key,now/1000,unit)
+    if(phase==='reward'||phase==='encore') {
+      const x=({gull:657,wind:862,taoist:697,brewer:728})[key]
+      c.save()
+      c.translate((x/1920-.5)*width,0)
+    }
     if(phase==='reward') {
       if(key!=='gull'||document.getElementById('actor').dataset.render!=='3d'){
         const effect={brewer:bubbles,gull:pastry,taoist:enchant,wind:ribbons}[key]
@@ -170,8 +175,13 @@ export function ambience(canvas){
       }
       if(key!=='taoist')sparks(c,width,height,t,unit)
     }else if(phase==='encore'&&key==='taoist') enchant(c,width,height,t,unit,true)
-    else if(phase==='gift'||phase==='ticket')sparks(c,width,height,t,unit)
+    if(phase==='reward'||phase==='encore')c.restore()
+
   }
   requestAnimationFrame(draw)
-  return (name,person)=>{phase=name;key=person?.key||'door';born=performance.now()}
+  reduce.addEventListener('change',()=>c.clearRect(0,0,width,height))
+  return (name,person,rate=1)=>{
+    phase=name;key=person?.key||'door'
+    born=performance.now();speed=rate
+  }
 }

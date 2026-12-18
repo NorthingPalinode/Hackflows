@@ -37,9 +37,6 @@ FILES = {
     "hand_landmarker.task": (
         "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
         "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"),
-    "vosk-model-small-cn-0.22.zip": (
-        "https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip",
-        "3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba"),
     "sherpa-onnx-vits-zh-ll.tar.bz2": (
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-vits-zh-ll.tar.bz2",
         "f7393d1bbc59709d5f52ea76cd5bceeec62f6a29f9c1f79ff64b4c15ec841f3a"),
@@ -91,5 +88,5 @@ if __name__ == "__main__":
     if opts.board_only:
         raise SystemExit(0)
     for name, details in FILES.items():
-        if not name.startswith(("sherpa-onnx-vits-", "vosk-model-")) or opts.voices:
+        if not name.startswith("sherpa-onnx-vits-") or opts.voices:
             install(name, *details)

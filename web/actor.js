@@ -12,19 +12,19 @@ const yaw = vector(0,1,0)
 const restAngle = {brewer:.12, gull:-.13, taoist:.075, wind:.04}
 const loader = new T.GLTFLoader()
 
-// Three-point lighting shared by the live stage and the transparent ticket portraits.
-function lightRig(scene, key) {
-  const lamp = (color, amount, x, y, z) => {
-    const light = new T.DirectionalLight(color, amount)
-    light.position.set(x,y,z)
+const lighting=fetch('/art/v7/lighting.json').then(r=>r.json()).catch(()=>({}))
+
+function lightRig(scene, profile) {
+  const key=profile.key || {color:'#ffefd4', intensity:2.1, dir:[-.6,.7,.48]}
+  const fill=profile.fill || {color:'#d2ecff', intensity:.63}
+  const rim=profile.rim || {color:'#ffcb89', intensity:1.9, dir:[.46,.44,-.72]}
+  const bounce=new T.Color(profile.tone||'#fff6ec')
+  scene.add(new T.HemisphereLight(profile.ambient||'#fffaf6',bounce,1.73))
+  for(const lamp of [key,fill,rim]){
+    const light=new T.DirectionalLight(lamp.color,lamp.intensity)
+    light.position.set(...(lamp.dir||[-key.dir[0],.32,.88]))
     scene.add(light)
-    return light
   }
-  const dusk = key==='wind'
-  scene.add(new T.HemisphereLight(dusk?0xffefff:0xfffbf6,0xffe8da,1.46))
-  lamp(dusk?0xffdbbd:0xfff0d5,2.03,-3,4,4.4)
-  lamp(0xd7efff,.5,4,1,3)
-  lamp(key==='gull'?0xfffdf7:0xffbd73,2.15,1.3,2,-2)
 }
 
 // Pivot at an anatomical joint, not the shared origin of the exported parts.
@@ -99,6 +99,8 @@ function rigSculpture(source, key) {
         transformed.yz = vec2(.41,.19)+rot(-sleeve*(.043*sin(uTime*3.)+.38*uGesture))*(transformed.yz-vec2(.41,.19));
         float tail = smoothstep(.24,.38,-position.z)*(1.-smoothstep(.49,.56,position.y));
         transformed.y += tail*.033*sin(3.7*uTime);
+        transformed.x += .145*sleeve*uGesture;
+        transformed.z -= .067*sleeve*uGesture;
       ` : `
         float h=clamp((position.y-.5)*2.,-1.,1.);
         float twist=h*(.19*sin(2.6*uTime)+.59*uGesture);
@@ -133,30 +135,32 @@ async function createFigure(key) {
   root.add(facing)
   const scene = new T.Scene()
   scene.add(root)
-  lightRig(scene,key)
-  const animateProps = props(scene,key)
+  const profile=(await lighting)[key]||{}
+  lightRig(scene,profile)
+  const animateProps = props(scene,key,source)
   function pose(t,phase,elapsed,still=false) {
-    const show = phase==='reward' && !still ? elapsed : -1
+    const show = (phase==='reward'||phase==='miss') && !still ? elapsed : -1
     const posed=phase==='pose'
-    const leaving=phase==='return'&&!still ? smooth(elapsed/2.5):0
+    const leaving=phase==='return'&&!still ? smooth(elapsed/1.38):0
     const listening=phase==='listen'
     const waving=phase==='goodbye' || phase==='invite'
     if(posed)t=1.23
-    const talking = !still && ['intro','answer','reward','encore','invite','goodbye'].includes(phase)
+    const talking = !still && ['greeting','intro','ask','answer','fact','story','reward','encore','miss','invite','refer','goodbye','last'].includes(phase)
       ? (.5+.5*sin(18.6*t+sin(3*t)))*(.6+.4*sin(4.7*t)) : 0
     const ask = posed ? 1.3 : (!still && (phase==='action'||waving)) ? smooth(elapsed/.3) : 0
     if (still) t=0
-    const entrance = !still && phase==='opening' ? 1-smooth((elapsed-.28)/1.13) : 0
-    const hop = pulse(show,.1,.77)
+    const entrance = !still && phase==='opening' ? 1-smooth((elapsed-1.01)/1.14) : 0
+    const hop = pulse(show,.1,.77)*(key==='gull'?.8:key==='taoist'?.3:1)
+    const reach = key==='taoist' ? pulse(show,.08,1.1) : 0
     const bow = pulse(show,1,.74)
     const lean = key==='wind'?.095:.025
     const tilt=listening ? .075+.035*sin(1.1*t) : posed?-.06:0
-    const hover = key==='wind' ? .047+.036*sin(t*2.7) : 0
+    const hover = key==='wind' ? .066+.025*sin(t*2.7) : 0
     root.rotation.set(
-      .022*talking+.06*bow+.18*entrance-.068*hop+(listening?.09:0)+.05*leaving,
-      restAngle[key]+.09*sin(t*1.47)-.54*entrance+(posed?-.32:-.19*ask*Math.cos(2.4*t))+PI*smooth(leaving*1.9)+
+      .013*talking+.06*bow+.08*reach+.18*entrance-.068*hop+(listening?.09:0)+.05*leaving,
+      restAngle[key]+.065*sin(t*1.47)-.54*entrance+(posed?-.32:-.19*ask*Math.cos(2.4*t))+PI*smooth(leaving*1.9)+
         (key==='wind'?2*PI*smooth((show-.14)/1.17):.23*hop-.16*bow),
-      lean*sin(2.2*t)+.025*talking+tilt+(.19*hop-.068*bow)*(key==='gull'?-1:1)
+      lean*sin(2.2*t)+.017*talking+tilt+(.19*hop-.068*bow)*(key==='gull'?-1:1)
     )
     const step=.038*Math.abs(sin(PI*5*(entrance+leaving)))
     root.position.set((key==='wind'?.06:.014)*sin(t*1.9)+.06*hop+.15*leaving,
@@ -167,7 +171,7 @@ async function createFigure(key) {
     animateProps(phase,elapsed,still)
     return hover+.105*hop
   }
-  return {scene,pose}
+  return {scene,pose,shadow:profile.shadow}
 }
 
 function rendererFor(canvas) {
@@ -197,10 +201,11 @@ export async function portrait(key) {
 }
 
 export function stage(canvas, host) {
+  let speed=1
   const camera = view(), cache=new Map()
   let renderer, figure, activeKey, serial=0, frame, born, phase, changed, previous=0
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const warm = key => {
+  const warm = async key => {
     if(!renderer) renderer=rendererFor(canvas)
     if(!cache.has(key)) cache.set(key, createFigure(key).catch(e=>{cache.delete(key);throw e}))
     return cache.get(key)
@@ -208,23 +213,24 @@ export function stage(canvas, host) {
   function resize(){
     if (!renderer) return
     // Resizing the drawing buffer clears it. Allocate for the biggest pose
-    // once per viewport, so transitions to and from the ticket stay visible.
-    const pixels=Math.round(Math.min(1400, Math.max(480, Math.min(innerHeight*.84,innerWidth)*devicePixelRatio)))
+    // once per viewport, so transitions between the world and notebook stay visible.
+    const pixels=Math.round(Math.min(1480, Math.max(480, Math.min(innerHeight*.9,innerWidth*.57)*devicePixelRatio)))
     if(canvas.width!==pixels){
       renderer.setSize(pixels,pixels,false)
-      if(figure)renderer.render(figure.scene,camera)
+      if(figure){figure.pose(0,'rest',0,true);renderer.render(figure.scene,camera)}
     }
   }
   function loop(now) {
     frame=requestAnimationFrame(loop)
-    if (phase==='pose'||phase==='countdown'||phase==='postcard')return
+    if (['pose','countdown','postcard','finale'].includes(phase))return
     if (!figure || document.hidden || now-previous<(reduced.matches?250:16)) return
     previous=now
     try {
-      const height=figure.pose((now-born)/1000,phase,(now-changed)/1000,reduced.matches)
+      const elapsed=(now-changed)/1000
+      const height=figure.pose((now-born)/1000,phase,elapsed*speed,reduced.matches)
       host.style.setProperty('--altitude', Math.round(height*100)/100)
       renderer.render(figure.scene,camera)
-      host.dataset.render='3d'
+      if(host.dataset.render!=='3d')host.dataset.render='3d'
     } catch { fallback() }
   }
   function fallback() {
@@ -235,28 +241,36 @@ export function stage(canvas, host) {
   function cue(name) {
     phase=name
     changed=performance.now()
-    if (name==='intro') born=changed
+    if (name==='opening'||!born) born=changed
   }
   function hide(){
     ++serial
     fallback()
     activeKey=null
   }
-  async function show(key) {
+  async function show(key,rate=1) {
     const current=++serial
     activeKey=key
     fallback()
-    cue('intro')
+    speed=rate
+    cue('opening')
     try {
       const model=await warm(key)
       if(current!==serial) return
       figure=model
+      const shade=model.shadow
+      if(shade){
+        host.style.setProperty('--shade-opacity',shade.opacity)
+        host.style.setProperty('--shade-blur',shade.blur+'px')
+        host.style.setProperty('--cast-x',shade.offset[0]+'px')
+        host.style.setProperty('--cast-y',shade.offset[1]+'px')
+      }
       resize()
       frame=requestAnimationFrame(loop)
     } catch { if(current===serial) fallback() }
   }
   canvas.addEventListener('webglcontextlost', e=>{e.preventDefault();fallback()})
-  canvas.addEventListener('webglcontextrestored',()=>{if(activeKey)show(activeKey)})
+  canvas.addEventListener('webglcontextrestored',()=>{if(activeKey)show(activeKey,speed)})
   window.addEventListener('resize',resize)
   function photo(){
     if(!figure||!renderer)return null

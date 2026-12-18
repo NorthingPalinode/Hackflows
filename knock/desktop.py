@@ -1,6 +1,5 @@
 """Optional, explicitly launched Windows sensors. One foreground preview. Scene-specific microphones."""
 import base64
-import json
 import math
 import threading
 import time
@@ -11,41 +10,7 @@ from .sensors import accent_colour, arrival_summary
 from .party import ACTION, HOLD, Booth
 
 MODELS = ROOT / ".local/models"
-SPEECH = MODELS / "vosk-model-small-cn-0.22"
 HANDS = MODELS / "hand_landmarker.task"
-SYNONYMS = {
-    "自己": ("自己", "我自己", "自己吧", "自己呀"), "朋友": ("朋友", "伙伴", "好友"),
-    "油条": ("油条", "有条", "有调", "油桃"), "面包": ("面包", "面包片"),
-    "好运": ("好运", "幸运", "好运气", "好用"), "好梦": ("好梦", "美梦", "好萌"),
-    "大海": ("大海", "海边", "海上"), "老城": ("老城", "老城区", "老街", "老成"),
-}
-
-
-def match_words(transcript, labels):
-    words = transcript.replace(" ", "")
-    matches = [i for i, label in enumerate(labels) if any(w in words for w in SYNONYMS[label])]
-    return matches[0] if len(matches) == 1 else None
-
-
-class KeywordRecognizer:
-    """An utterance may select either response. Discard all other transcripts."""
-    def __init__(self, model, labels):
-        import vosk
-        self.labels = labels
-        vocabulary = ["[unk]", "我", "想", "选", "要", "去", "是", "敬", "给", "吃"]
-        for label in labels:
-            vocabulary.extend(s for s in SYNONYMS[label] if model.vosk_model_find_word(s) >= 0)
-        self.rec = vosk.KaldiRecognizer(model, 16000, json.dumps(vocabulary, ensure_ascii=False))
-
-    def feed(self, raw):
-        # Short Chinese words can have the same provisional hypothesis for several
-        # frames. Only the endpoint can safely commit an irreversible branch.
-        if not self.rec.AcceptWaveform(raw):
-            return None
-        match = match_words(json.loads(self.rec.Result()).get("text",""), self.labels)
-        if match is not None:
-            return ("first", "second")[match]
-        return None
 
 
 class DesktopSensors:
@@ -54,17 +19,7 @@ class DesktopSensors:
     def __init__(self, camera=0):
         self.camera = camera
         self.lock = threading.Lock()
-        self._speech = self.detector = None
-
-    @property
-    def speech(self):
-        # Legacy two-option recognizer is only needed by the offline keyword suite.
-        # Live visitors speak freely through the same SenseVoice path as the board.
-        if self._speech is None:
-            import vosk
-            vosk.SetLogLevel(-1)
-            self._speech = vosk.Model(str(SPEECH))
-        return self._speech
+        self.detector = None
 
     def prepare(self):
         # Called by the explicit live launcher only. Model loading opens no hardware.
@@ -81,9 +36,8 @@ class DesktopSensors:
             if self.detector:
                 self.detector.close()
                 self.detector = None
-            self._speech = None
 
-    def sense(self, action, stop, labels=None):
+    def sense(self, action, stop):
         if not self.lock.acquire(blocking=False):
             raise Busy
         try:
@@ -108,28 +62,22 @@ class DesktopSensors:
         finally:
             self.lock.release()
 
-    def _audio(self, stop, labels=None):
+    def _audio(self, stop):
         import numpy as np
         import sounddevice as sd
-        rec = KeywordRecognizer(self.speech, labels) if labels else None
         gate = DoubleKnock()
-        count = 1600 if rec else 160
+        count = 160
         with sd.RawInputStream(samplerate=16000, channels=1, dtype="int16", blocksize=count) as stream:
-            end = time.monotonic()+(6 if rec else 18)
+            end = time.monotonic() + 18
             while self.ready and not stop.is_set() and time.monotonic() < end:
                 raw, overflow = stream.read(count)
                 if overflow:
                     gate = DoubleKnock()
                     continue
-                if rec:
-                    event = rec.feed(bytes(raw))
-                    if event:
-                        return {"event": event}
-                else:
-                    data = np.frombuffer(raw, dtype="<i2").astype(np.float32)
-                    if gate.feed(math.floor(float(data.std()))):
-                        return {"event": "double_knock"}
-                    stop.report("first" if gate.first else "ready" if gate.floor else "")
+                data = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+                if gate.feed(math.floor(float(data.std()))):
+                    return {"event": "double_knock"}
+                stop.report("first" if gate.first else "ready" if gate.floor else "")
         return {"event": "timeout"}
 
     def stream(self, session):

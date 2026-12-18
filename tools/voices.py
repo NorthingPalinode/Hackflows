@@ -9,7 +9,7 @@ import sherpa_onnx as sherpa
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from knock.story import RESIDENTS
+from knock.story import STUDIO_LINES
 
 MODEL = ROOT / ".local/models/sherpa-onnx-vits-zh-ll"
 PROFILES = {"brewer": (3, .92, 1.045), "gull": (2, .97, 1.12),
@@ -76,10 +76,10 @@ if __name__ == "__main__":
             save(folder / f"{sid}.wav", x, rate)
             print(sid, pitch_estimate(x, rate), "%.2fs" % (len(x)/rate))
     else:
-        for r in RESIDENTS:
-            if args.key and args.key != r.key:
+        for key, lines in STUDIO_LINES.items():
+            if args.key and args.key != key:
                 continue
-            for field, line in r.lines().items():
-                x, rate = synth(tts, line, PROFILES[r.key])
-                print(r.key, field, "%.2fs" % (len(x)/rate))
-                save(ROOT / ".local/vits-lines" / f"{r.key}-{field}.wav", x, rate)
+            for field, line in lines.items():
+                x, rate = synth(tts, line, PROFILES[key])
+                print(key, field, "%.2fs" % (len(x)/rate))
+                save(ROOT / ".local/vits-lines" / f"{key}-{field}.wav", x, rate)

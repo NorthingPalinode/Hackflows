@@ -1,12 +1,10 @@
-// Pre-recorded dialogue is cached. Live replies stay only for the current performance.
 const motifs = {
   brewer:[293.66,369.99,440,587.33],
   gull:[659.25,880,783.99,987.77],
   taoist:[392,587.33,523.25,783.99],
   wind:[349.23,523.25,698.46,880]
 }
-const voices=new Map()
-let ctx, bus, source, muted=false, voiceSerial=0
+let ctx, bus, muted=false
 const control=document.getElementById('volume')
 
 function paint(){
@@ -82,57 +80,9 @@ export function sound(event,key){
         noise(2.1,.26,740);motifs.wind.forEach((f,i)=>bell(f,.12*i))
       }
       break
-    case 'gift': motifs[key].slice().reverse().forEach((f,i)=>bell(f,i*.124,.08));break
-    case 'ticket': noise(.26,.32,1830);bell(987,.15);bell(1318,.32);break
+    case 'stamp': noise(.18,.51,640);tone(175,0,.24,.36,83,'sine',.004);bell(1175,.29,.074);break
+    case 'page': noise(.26,.32,1830);bell(987,.15);bell(1318,.32);break
     case 'countdown': tone(760,.01,.22,.059);break
     case 'shutter':noise(.1,.4,1840);tone(232,.02,.12,.08,145,'triangle');break
   }
-}
-
-let approved=new Set()
-export function setCast(speech){
-  approved=new Set(speech?.model==='eleven_v4'?speech.clips:[])
-}
-function recording(key,field){
-  if(!ctx) return Promise.reject(new Error('No audio device'))
-  const id=key+'-'+field
-  if(!approved.has(id))return Promise.resolve(null)
-  if(!voices.has(id)) voices.set(id,fetch('/voices/'+id+'.wav').then(res=>{
-    if(!res.ok)throw new Error('Missing local line')
-    return res.arrayBuffer()
-  }).then(buf=>ctx.decodeAudioData(buf)).catch(e=>{voices.delete(id);throw e}))
-  return voices.get(id)
-}
-
-export function prime(key){
-  for(const name of ['hello','action','invite','goodbye','reward','encore'])
-    recording(key,name).catch(()=>{})
-}
-
-export function stopVoice(){
-  ++voiceSerial
-  if(source){source.stop();source.disconnect();source=null}
-}
-export async function say(key,field,line,canPlay=true){
-  stopVoice()
-  const token=voiceSerial
-  let ms=Math.max(2450,line.length*198)
-  try {
-    const sourceClip=recording(key,field)
-    const clip=await Promise.race([sourceClip,new Promise(resolve=>setTimeout(resolve,1800))])
-    if(!clip || token!==voiceSerial) return ms
-    ms=Math.max(ms,clip.duration*1000+270)
-    if(canPlay && ctx.state==='running' && !muted){
-      source=ctx.createBufferSource()
-      source.buffer=clip
-      source.connect(bus)
-      const playing=source
-      playing.onended=()=>{
-        playing.disconnect()
-        if(source===playing)source=null
-      }
-      source.start()
-    }
-  } catch { /* The same cue remains readable in subtitles. */ }
-  return ms
 }

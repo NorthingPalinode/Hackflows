@@ -2,7 +2,7 @@ import { picture } from './ticket.js'
 
 // The last displayed frame becomes the keepsake. No second shutter or camera reopen.
 export async function studio(person,canvas,actors,rehearsal) {
-  const [portrait,back]=await Promise.all([picture('/portraits/'+person.key+'.png'),picture('/scenes/'+person.key+'.webp')])
+  const [portrait,back]=await Promise.all([picture('/portraits/'+person.key+'.png'),picture('/art/v7/'+person.key+'.webp')])
   const c=canvas.getContext('2d')
   let disposed=false,heldPose=null
   const W=1600,H=960
@@ -24,7 +24,7 @@ export async function studio(person,canvas,actors,rehearsal) {
   function paint(frame){
     if(disposed)return
     if(canvas.width!==W){canvas.width=W;canvas.height=H}
-    c.fillStyle='#fff1d8';c.fillRect(0,0,W,H)
+    c.fillStyle='#fffdf7';c.fillRect(0,0,W,H)
     c.save()
     c.beginPath();c.rect(24,24,1552,820);c.clip()
     const scale=Math.max(1552/back.width,820/back.height)
@@ -48,13 +48,13 @@ export async function studio(person,canvas,actors,rehearsal) {
     const size=person.key==='taoist'?650:727
     c.drawImage(pose,1314-size/2,776-size*.87,size,size)
     c.restore()
-    c.strokeStyle='#936433';c.lineWidth=2;c.strokeRect(12,12,1576,936)
+    c.strokeStyle='#dccbae';c.lineWidth=2;c.strokeRect(12,12,1576,936)
     c.fillStyle='#922c20';c.fillRect(49,868,95,51)
-    c.font='bold 35px "STZhongsong", SimSun,serif';c.fillStyle='#fff3da';c.textAlign='center'
+    c.font='bold 35px "Noto Serif SC",SimSun,serif';c.fillStyle='#fff3da';c.textAlign='center'
     c.fillText('青岛',96,906)
-    c.textAlign='left';c.fillStyle='#153e39';c.font='bold 47px "STZhongsong", SimSun,serif'
+    c.textAlign='left';c.fillStyle='#153e39';c.font='normal 51px MaShan,KaiTi,serif'
     c.fillText('和'+person.name+'在一起',169,911,750)
-    c.textAlign='right';c.fillStyle='#765336';c.font='33px "Microsoft YaHei",sans-serif'
+    c.textAlign='right';c.fillStyle='#765336';c.font='30px "Noto Sans SC",sans-serif'
     c.fillText(rehearsal?'彩排示意图  ·  '+person.place:person.place+'   /   '+time,1549,906,584)
   }
   async function live(jpeg,admit=()=>true){

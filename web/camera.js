@@ -75,7 +75,7 @@ export function camera(v,phase) {
     mini.hidden=true
     document.body.removeAttribute('data-view')
     fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:v.id,action:'unview'})}).catch(()=>{})
+      body:JSON.stringify({id:v.id,session:v.session,action:'unview'})}).catch(()=>{})
   }
   mini.hidden=false
   document.body.dataset.view='true'

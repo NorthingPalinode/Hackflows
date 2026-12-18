@@ -1,13 +1,8 @@
 // Small stage props share the character's lights, projection and depth buffer.
 import * as T from './vendor/scene.js'
-const v=(...p)=>new T.Vector3(...p)
 const clamp=x=>Math.max(0,Math.min(1,x))
 const smooth=x=>(x=clamp(x),x*x*(3-2*x))
 const {sin,cos,PI}=Math
-const palettes={
-  brewer:[0xb95412,0x3c8250],gull:[0x21768c,0xde5931],
-  taoist:[0x244899,0xe94828],wind:[0xcc281e,0x8f2524]
-}
 function add(parent,geo,color,x=0,y=0,z=0,shine=.46){
   const material=new T.MeshStandardMaterial({color,roughness:shine,metalness:.02})
   const part=new T.Mesh(geo,material)
@@ -20,63 +15,6 @@ function oval(parent,radii,color,...position){
   part.scale.set(...radii)
   return part
 }
-function block(parent,size,color,...position){
-  const radius=Math.min(.016,Math.min(...size)*.42)
-  return add(parent,new T.RoundedBoxGeometry(...size,3,radius),color,...position)
-}
-
-function box(root,key){
-  const [paint,thread]=palettes[key]
-  const amber=0xffc550, honey=0xf7b745
-  const pack=new T.Group(), lid=new T.Group()
-  pack.add(lid);root.add(pack)
-  block(pack,[.493,.36,.408],paint)
-  block(pack,[.5,.014,.414],amber,0,-.158,0)
-  block(pack,[.5,.018,.414],amber,0,.145,0)
-  block(pack,[.071,.367,.414],honey)
-  block(pack,[.498,.367,.071],honey)
-  block(lid,[.53,.098,.441],paint,0,.175,0)
-  block(lid,[.534,.014,.445],amber,0,.14,0)
-  block(lid,[.075,.103,.448],amber,0,.175,0)
-  block(lid,[.536,.103,.073],amber,0,.176,0)
-  for(const d of [-1,1]){
-    const curve=new T.CubicBezierCurve3(v(.01*d,.248,0),v(.27*d,.444,.012),
-      v(.21*d,.191,-.024),v(.014*d,.248,0))
-    const bow=add(lid,new T.TubeGeometry(curve,50,.022,10,false),amber)
-    bow.scale.z=1.7
-    for(let i=0;i<3;i++){
-      const dot=oval(pack,[.008,.008,.008],amber,d*(.145+.035*i),-.026,.207)
-      dot.scale.multiplyScalar(1-i*.14)
-    }
-  }
-  oval(lid,[.046,.044,.044],0xffdb82,0,.254,.005)
-  const tag=add(pack,new T.CylinderGeometry(.108,.108,.024,64),amber,0,-.021,.218)
-  tag.rotation.x=PI/2
-  const seal=add(pack,new T.CircleGeometry(.092,64),thread,0,-.021,.232)
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=256
-  const ctx=canvas.getContext('2d')
-  ctx.fillStyle='#fff3c3';ctx.fillRect(0,0,256,256)
-  ctx.strokeStyle='#c78028';ctx.lineWidth=5;ctx.beginPath();ctx.arc(128,128,118,0,PI*2);ctx.stroke()
-  ctx.fillStyle='#932514';ctx.textAlign='center';ctx.font='bold 157px "STZhongsong",SimSun,serif'
-  ctx.fillText('礼',128,181)
-  const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace
-  seal.material.map=texture;seal.material.color.set(0xffffff)
-  // The linear and quadratic terms in the final interval pull the parcel into
-  // the collection slot. No emulated action ever reaches a real actuator.
-  return (phase,t,still)=>{
-    pack.visible=phase==='gift'
-    if(!pack.visible)return
-    const p=still ? .52:clamp(t/2.24)
-    const pop=smooth(p/.42),fall=clamp((p-.68)/.32)
-    const bounce=sin(PI*clamp(p/.66))
-    pack.rotation.set(.13+.21*bounce,.4*sin(p*5-.6),.12*sin(p*9))
-    pack.position.set(.064*sin(p*PI*2),.13+.118*bounce-.75*fall*fall,.96)
-    pack.scale.setScalar(.07+.73*pop+.039*sin(p*6*PI))
-    lid.position.y=.054*sin(PI*clamp((p-.42)/.19))
-    lid.rotation.z=.038*sin(PI*clamp((p-.46)/.18))
-  }
-}
-
 function fish(root){
   const body=new T.Group(),tail=new T.Group()
   root.add(body);body.add(tail)
@@ -131,17 +69,43 @@ function fritter(root) {
     pair.visible=phase==='reward'&&(still||p>0&&p<1)
     if(!pair.visible)return
     const t=still ? .48:p
-    pair.position.set(.185+.229*sin(PI*t)-.27*t*t,.36+.255*sin(t*PI)-.97*t**5,1+.16*t)
-    pair.rotation.set(-.15-.33*t,.3+.54*sin(6*t),-.3-1.98*t)
-    pair.scale.setScalar(smooth(t/.24)*(.72+.72*t))
+    // A small piece arcs into the wing, then disappears into the held fritter.
+    pair.position.set(.51-.364*t,.18+.3*t+.31*sin(PI*t),.98-.6*t)
+    pair.rotation.set(-.15-.33*t,.3+.54*sin(6*t),-.8+2.65*sin(PI*t))
+    pair.scale.setScalar(.68*smooth(t/.18)*(1-smooth((t-.76)/.24)))
   }
 }
 
-export function props(scene,key){
-  const pack=box(scene,key)
-  const action=key==='gull'?fritter(scene):key==='taoist'?fish(scene):null
+function toast(root,source){
+  const hand=source.getObjectByName('R_Hand')
+  const cup=new T.Group()
+  root.add(cup)
+  add(cup,new T.CylinderGeometry(.073,.057,.176,32),0xf9b13f)
+  for(const y of [-.081,.086]){
+    const rim=add(cup,new T.TorusGeometry(y>0?.073:.058,.008,10,36),0xfff0c7,0,y)
+    rim.rotation.x=PI/2
+  }
+  const straw=add(cup,new T.CylinderGeometry(.008,.008,.12,12),0x178768,-.038,.133,0)
+  straw.rotation.z=.28
+  for(let i=0;i<7;i++){
+    oval(cup,[.024,.017,.023],0xfff3cf,.05*sin(i),.09+.009*sin(i*12),.047*cos(i))
+  }
+  const handle=add(cup,new T.TorusGeometry(.045,.011,12,30),0xffe5ab,.073,.006,0)
+  handle.scale.x=.89
+  return (phase,elapsed,still)=>{
+    const t=still?.8:elapsed
+    cup.visible=!!hand&&(phase==='reward'||phase==='miss')&&t<2.08
+    if(!cup.visible)return
+    hand.getWorldPosition(cup.position)
+    cup.position.add(new T.Vector3(-.115,.041,.052))
+    cup.rotation.z=-.18*sin(t*3.8)
+    cup.scale.setScalar(smooth(t/.32)*(1-smooth((t-1.55)/.53)))
+  }
+}
+
+export function props(scene,key,source){
+  const action=key==='gull'?fritter(scene):key==='taoist'?fish(scene):key==='brewer'?toast(scene,source):null
   return (phase,t,still)=>{
-    pack(phase,t,still)
     action?.(phase,t,still)
   }
 }

@@ -1,17 +1,21 @@
 """Voice activity, free Mandarin recognition and one conversational turn on this PC."""
 from collections import deque
 import re
+import secrets
 import threading
+import time
+import unicodedata
 
-from .local_chat import LocalChat, MODELS
-from .lines import cast_reply
+from .local_chat import LocalChat, MODELS, REPLY_TIMEOUT, spoken_line
+from .encounter import decide, knowledge, line
+from .script import SCRIPTS
 
 ASR = MODELS / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09"
 SILERO = MODELS / "silero_vad.onnx"
 RATE = 16000
 # Window starts when audio packets arrive. A late starter can finish a sentence.
-WAIT = 22
-MAX_TURN = 37
+WAIT = 18
+MAX_TURN = 20
 STOP = {"跳过", "不说了", "下一步", "下一个", "不想说", "先不说", "略过", "不用了", "不想回答", "我不想回答", "我不想说", "我不说了", "跳过这题"}
 
 
@@ -29,12 +33,14 @@ def opt_out(text):
 
 
 def clean(text):
+    text = unicodedata.normalize("NFKC", text).replace("〇", "零")
     text = re.sub("<\\|[^>]+\\|>", "", text)
+    text = re.sub(r"(?<=\d)[.．](?=\d)", "点", text)
     text = re.sub(r"[^\u3400-\u9fffA-Za-z0-9]", "", text)
     # Keep only the control request even if the same sentence contains private data.
     if intent := opt_out(text):
         return "关闭摄像头" if intent=="no_camera" else "不拍照"
-    if len(text) < 2 or re.fullmatch(r"[啊哦嗯呀喂呵哈哎唉额呃]+", text):
+    if not text or re.fullmatch(r"[啊哦嗯呀喂呵哈哎唉额呃]+", text):
         return ""
     # Avoid echoing long numbers, addresses or handles to the room.
     if re.search(r"[0-9零一二三四五六七八九幺]{5}|身份证|手机号|加我微信|银行卡|密码|家庭住址", text):
@@ -42,12 +48,12 @@ def clean(text):
     return text[:70]
 
 
-def in_context(resident, text):
+def in_context(key, text):
     """Correct homophones only in the relevant scene or clear travel context."""
-    if resident.key=="brewer":
+    if key=="brewer":
         text = re.sub(r"([想要来]|这杯|一杯|我们|我)(?:尽|进|净)(?=给|那[个位]|这[个位]|我[的们]|自己|大家|朋友|队友)", r"\1敬", text)
         text = text.replace("貌雨","冒雨").replace("帽雨","冒雨")
-    if resident.key in ("wind","gull") or re.search("青岛|打卡|我想去|游览|去看看|海边",text):
+    if key in ("wind","gull") or re.search("青岛|打卡|我想去|游览|去看看|海边",text):
         for pattern, name in (
             (r"战桥|站桥|栈乔", "栈桥"), (r"小屿山|小渔山", "小鱼山"),
             (r"54广场|五市广场|五四广厂", "五四广场"),
@@ -59,17 +65,68 @@ def in_context(resident, text):
     return text
 
 
-def branch(resident, utterances):
-    """Ticket choice is a prewritten label only, never the visitor's words."""
-    msg = "".join(utterances)
-    if re.search("不想|不带|不去|不要|不喜欢|不吃|没带|不爱",msg):
-        return 2
-    keys = {"brewer":("自己|我本人","朋友|同学|伙伴|队友"),
-            "gull":("油条|油调","面包|吐司|土司"),
-            "taoist":("好运|幸运|顺利","好梦|美梦|睡个好觉"),
-            "wind":("大海|海边|海上|海滩","老城|老街|老成|红瓦")}[resident.key]
-    matches = [i for i,pat in enumerate(keys) if re.search(pat,msg)]
-    return matches[0] if len(matches)==1 else 2
+def acknowledgement(key, text):
+    if re.search("难过|伤心|失落|不开心|烦|哭|累|害怕|想家|遗憾|失望", text):
+        tag = "sad.0"
+    elif re.search("吗|为何|为什么|什么|怎么|哪里|哪儿|多少|谁|能否|能不能|可不可以", text):
+        tag = "question.0"
+    elif re.search("开心|快乐|太好|高兴|喜欢|兴奋|好棒|哈哈", text):
+        tag = secrets.choice(("happy.0", "happy.1"))
+    elif re.search("听不懂|没听清|不知道|不明白|不懂|随便|乱说", text) or not re.search("[一-龥]", text):
+        tag = "unclear.0"
+    else:
+        tag = "other.0"
+    return line(key, "ack." + tag)
+
+
+def local_reply(chat, key, heard, question, stop):
+    """Release a cancelled visitor immediately, even during local inference."""
+    finished = threading.Event()
+    answer = ""
+
+    def request():
+        nonlocal answer
+        try:
+            answer = spoken_line(chat.answer(key, heard, question))
+        except Exception:
+            pass
+        finally:
+            finished.set()
+
+    deadline = time.monotonic() + REPLY_TIMEOUT
+    threading.Thread(target=request, daemon=True).start()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or (stop and stop.is_set()):
+            return ""
+        if finished.wait(min(.05, remaining)):
+            return answer if time.monotonic() <= deadline else ""
+
+
+def answer_round(key, index, texts, *, demo=False, chat=None, stop=None):
+    """The sensor and rehearsal paths share all classification and knowledge rules."""
+    if stop and stop.is_set():
+        return {"event": "cancelled"}
+    item = SCRIPTS[key]["rounds"][index]
+    heard = [in_context(key, value) for t in texts if (value := clean(t))]
+    controls = {opt_out(t) for t in heard}
+    if controls & {"no_camera", "no_photo"}:
+        return {"event": "declined", "noCamera": "no_camera" in controls}
+    skip = any(t in STOP or re.fullmatch(r"(请|我想|帮我)?(跳过|不回答)(吧|一下|这个|这题)?", t) for t in heard)
+    path, name, verdict = decide(key, index, [] if skip else heard)
+    reply = line(key, name)
+    if path == "free":
+        text = item.get("demoReply") if demo else None
+        if not demo and chat is not None:
+            if stop:
+                stop.report("thinking")
+            text = local_reply(chat, key, heard, item["ask"], stop)
+        if stop and stop.is_set():
+            return {"event": "cancelled"}
+        reply = {"id": None, "text": text} if text else acknowledgement(key, "".join(heard))
+    facts, card = knowledge(key, index, name)
+    return dict(event="answered", round=index, heard=heard, path=path, reply=reply,
+                verdict=verdict, facts=facts, card=card)
 
 
 class Conversation:
@@ -78,27 +135,24 @@ class Conversation:
         self.chat = LocalChat()
         self.lock = threading.RLock()
         self.fast_lock = threading.Lock()
-        self.capability = "starting"
+        self.capability = "warming"
         self.closed = False
 
     def listen(self, party):
         return Talk(party, self)
 
     def prepare(self):
-        if not (SILERO.is_file() and (ASR/"model.int8.onnx").is_file()):
-            self.capability = "missing"
+        if not all(path.is_file() for path in (SILERO, ASR/"model.int8.onnx", ASR/"tokens.txt")):
+            self.capability = "off"
             return
         try:
             self.ensure_recognizer()
-            self.capability = "recognition"
             if self.closed:
                 return
-            if not self.closed:
-                self.chat.start()
-                self.capability = "local"
+            self.chat.start()
+            self.capability = "local"
         except Exception as exc:
-            if self.recognizer is None:
-                self.capability = "missing"
+            self.capability = "off"
             print("Local speech setup:", type(exc).__name__, flush=True)
 
     def ensure_recognizer(self):
@@ -120,41 +174,6 @@ class Conversation:
             rec.decode_stream(stream)
         return clean(stream.result.text)
 
-    def reply(self, resident, texts, party, stop):
-        # Generated text is returned once. Only approved studio audio is played. Never attach them to Visit.
-        replies = [in_context(resident,s) for text in texts if (s:=clean(text))]
-        if stop.is_set():
-            return {"event":"cancelled"}
-        controls = {opt_out(t) for t in replies}
-        if "no_camera" in controls or "no_photo" in controls:
-            return {"event":"declined","noCamera":"no_camera" in controls}
-        if not replies or any(t in STOP or re.fullmatch(r"(请|我想|帮我)?(跳过|不回答)(吧|一下|这个|这题)?",t) for t in replies):
-            return {"event":"timeout"}
-        question = getattr(stop,"question",None)
-        idx = 2 if question else branch(resident,replies)
-        outcome = dict(event="answered",index=idx,parts=len(replies))
-        stop.report("thinking")
-        field = cast_reply(resident,replies)
-        if field and (not question or field in ("talk_hi","talk_name","talk_cute","talk_alcohol")):
-            return {**outcome,"field":field,"engine":"cast"}
-        # Keep the studio performances for short answers which name a stock choice.
-        if (idx<2 and len(replies)==1 and len(replies[0])<=7
-                and not re.search("为什么|怎么|哪里|什么|会不会|不|没|吗|谁", replies[0])):
-            return {**outcome,"field":f"reply{idx}","engine":"cast"}
-        try:
-            line = self.chat.answer(resident,replies,party,question) if question else self.chat.answer(resident,replies,party)
-            if line and not stop.is_set():
-                return {**outcome,"line":line,"engine":"local"}
-        except Exception as exc:
-            print("Dialogue offline fallback:",type(exc).__name__,flush=True)
-        if stop.is_set():
-            return {"event":"cancelled"}
-        if question:
-            line={"brewer":"这一声碰杯，留给今天的相遇！","taoist":"贫道听见了，让崂山的云替你记着。",
-                  "gull":"收到！我把这句话捎回栈桥去。","wind":"我把你的话，收进这一阵海风里啦。"}[resident.key]
-            return {**outcome,"line":line,"engine":"script"}
-        return {**outcome,"field":"talk_group" if len(replies)>1 else f"reply{idx}","engine":"script"}
-
     def close(self):
         with self.lock:
             self.closed = True
@@ -167,7 +186,7 @@ class Talk:
     def __init__(self, party, owner):
         import sherpa_onnx as s
         cfg = s.VadModelConfig()
-        cfg.silero_vad = s.SileroVadModelConfig(model=str(SILERO),threshold=.58,
+        cfg.silero_vad = s.SileroVadModelConfig(model=str(SILERO),threshold=.50,
                 min_silence_duration=.71,min_speech_duration=.24,max_speech_duration=11)
         cfg.sample_rate = RATE
         cfg.num_threads = 1
@@ -180,12 +199,48 @@ class Talk:
         self.last = self.started = None
         self.noise = deque(maxlen=40)
         self.buffer = bytearray()
+        # Silero may trigger after the first syllable, especially after a long pause.
+        # Keep a short lead-in with each in-memory utterance, never across turns.
+        self.history = deque(maxlen=16)
+        self.lead = None
+        self.partial = None
+        self.next_caption = 0
+
+    def _caption(self, speaking, caption):
+        """SenseVoice is offline. Decode one snapshot at a time off the PCM reader."""
+        if not caption or self.count < self.next_caption or (self.partial and self.partial.is_alive()):
+            return
+        if speaking:
+            import numpy as np
+            samples = np.asarray(self.vad.current_segment.samples, dtype=np.float32)
+            if len(samples) < RATE * .42:
+                return
+            if self.lead is not None:
+                samples = np.concatenate((self.lead, samples))
+        elif self.parts and self.last >= self.next_caption - RATE * .55:
+            samples = self.parts[-1]
+        else:
+            return
+        self.next_caption = self.count + int(RATE * .55)
+
+        def run():
+            try:
+                text = self.owner.transcribe(samples)
+                if not self.ended:
+                    caption(text)
+            except Exception:
+                # A provisional decode must never interrupt the final recognizer.
+                return
+
+        self.partial = threading.Thread(target=run, daemon=True)
+        self.partial.start()
 
     def _drain(self):
         import numpy as np
         while not self.vad.empty():
             segment = self.vad.front
             samples = np.array(segment.samples,dtype=np.float32)
+            lead, self.lead = self.lead, None
             self.vad.pop()
             # Suppress very distant chatter and extremely short detections.
             if len(samples)<RATE*.28:
@@ -195,10 +250,10 @@ class Talk:
             ambient = np.median(self.noise) if len(self.noise)>8 else .0018
             if float(np.percentile(rms,85)) < max(.004,min(.023,float(ambient)*2.25)):
                 continue
-            self.parts.append(samples)
+            self.parts.append(np.concatenate((lead, samples)) if lead is not None else samples)
             self.last = self.count
 
-    def feed(self, raw, report):
+    def feed(self, raw, report, caption=None):
         import numpy as np
         if self.ended:
             return True
@@ -210,11 +265,19 @@ class Talk:
             self.count += 512
             self.vad.accept_waveform(x)
             speaking = self.vad.is_speech_detected()
+            if speaking and self.lead is None and self.history:
+                # Only prepend audio before the detector's own segment start.
+                past = np.concatenate(self.history)
+                end = len(past) + self.vad.current_segment.start - (self.count - len(x))
+                if end > 0:
+                    self.lead = past[:end]
+            self.history.append(x)
             if speaking and self.started is None:
                 self.started = self.count
             if not speaking and self.started is None:
                 self.noise.append(float(np.sqrt(np.mean(x*x))))
             self._drain()
+            self._caption(speaking, caption)
             report("speaking" if speaking else "next" if self.parts else "ready")
             gap = 3.1 if len(self.parts)<self.party else 1.30
             enough = self.last is not None and not speaking and self.count-self.last >= RATE*gap
@@ -223,12 +286,19 @@ class Talk:
         return self.ended
 
     def finish(self, stop):
+        self.ended = True
         self.vad.flush()
         self._drain()
         if not self.parts or stop.is_set():
             return []
         stop.report("thinking")
-        texts = [self.owner.transcribe(x) for x in self.parts[:8] if not stop.is_set()]
+        texts = []
+        for samples in self.parts[:8]:
+            if stop.is_set():
+                return []
+            text = self.owner.transcribe(samples)
+            texts.append(text)
+            stop.caption(text)
         if len(texts) > self.party:
             texts = texts[:self.party-1]+["".join(texts[self.party-1:])]
         return [text for text in texts if text]

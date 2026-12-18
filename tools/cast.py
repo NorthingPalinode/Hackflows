@@ -16,7 +16,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from knock.story import RESIDENTS
+from knock.story import STUDIO_LINES
 
 from knock.eleven import MODEL, CAST, synthesize, fingerprint
 from knock.lines import GREETINGS
@@ -52,9 +52,10 @@ def normalize(raw):
 
 
 def lines():
-    for r in RESIDENTS:
-        for field, line in {**r.lines(), **{"hello_"+k:v for k,v in GREETINGS[r.key].items()}}.items():
-            yield r.key+"-"+field, r.key, line
+    for key, lines_by_id in STUDIO_LINES.items():
+        greetings = {"hello_"+k: v for k, v in GREETINGS[key].items()}
+        for field, line in {**lines_by_id, **greetings}.items():
+            yield key+"-"+field, key, line
 
 
 def recover():

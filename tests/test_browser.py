@@ -6,67 +6,85 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 
-from knock.__main__ import ASSETS, Handler, Station
-from knock.story import BY_KEY
+from knock.__main__ import Handler, Station
+from knock.script import SCRIPTS, RING
 
 try:
     from playwright.sync_api import sync_playwright
     from PIL import Image
+    import zxingcpp
 except ImportError:
     sync_playwright = None
 
 
 class SimulatedPerson:
+    """Synthetic board sensor. A red/blue wedge makes accidental double mirroring observable."""
     ready = True
 
-    def __init__(self, photo=False, broken=False):
+    def __init__(self, decline=None, photo="complete"):
         self.events = []
-        self.consent = photo
-        self.broken = broken
-        self.cancellations = 0
+        self.decline = decline
+        self.photo = photo
+        self.cancelled = threading.Event()
 
-    def sense(self, action, stop, labels=None):
+    @staticmethod
+    def frame(red):
+        im = Image.new("RGB", (400, 300), (red, 80, 60))
+        im.paste((10, 22, 245), (0, 0, 200, 300))
+        image = io.BytesIO()
+        im.save(image, format="JPEG")
+        return base64.b64encode(image.getvalue()).decode("ascii")
+
+    def sense(self, action, stop):
         self.events.append(action)
-        if action == "listen" and self.events.count("listen") > 1:
-            if stop.wait(4):
-                self.cancellations += 1
-            return {"event": "cancelled"}
-        if stop.wait(.25):
-            self.cancellations += 1
-            return {"event": "cancelled"}
         if action == "listen":
-            return {"event": "double_knock"}
-        if action=="party":
-            return {"event":"group","count":3}
-        if action=="talk":
             stop.report("ready")
-            if stop.wait(.3):return {"event":"cancelled"}
-            if self.broken:return {"event":"timeout"}
-            return {"event":"answered","field":"reply1","index":1,"parts":3,"engine":"cast"}
-        if action=="booth":
-            if not self.consent:
-                return {"event":"timeout"}
-            for percent in (0,23,58,95):
-                stop.pose({"marker":"consenting","checks":[100,100,percent]})
-                if stop.wait(.16):return {"event":"cancelled"}
-            for n in range(195):
-                if stop.is_set():
-                    self.cancellations+=1
-                    return {"event":"cancelled"}
-                im=Image.new("RGB",(640,480),(min(250,18+n),110,160))
-                image=io.BytesIO()
-                im.save(image,format="JPEG")
-                stop.pose({"marker":"live","checks":[100]*3,"jpeg":base64.b64encode(image.getvalue()).decode("ascii")})
-                stop.wait(.085)
-            return {"event":"timeout"}
-        stop.pose({"marker":"hold","checks":[80]})
-        if stop.wait(.33):return {"event":"cancelled"}
-        if self.broken:
-            raise OSError("Simulated unplug")
-        return {"event": "hand"}
+            if self.events.count("listen") > 1 or self.photo == "standby":
+                if stop.wait(6):
+                    self.cancelled.set()
+                return {"event": "cancelled"}
+            stop.wait(.26)
+            stop.report("first")
+            stop.wait(.24)
+            return {"event": "double_knock"}
+        if action == "party":
+            return {"event": "group", "count": 3}
+        if action == "talk":
+            stop.report("speaking")
+            stop.level = .82
+            stop.caption("现场字幕样本")
+            if stop.wait(.55):
+                self.cancelled.set()
+                return {"event": "cancelled"}
+            if self.decline is not None and self.events.count(action) == 2:
+                return {"event": "declined", "noCamera": self.decline}
+            return {"event": "answered", "heard": ["现场字幕样本"]}
+        if action != "booth":
+            stop.pose({"marker": "hold", "checks": [73]})
+            stop.wait(.44)
+            if self.photo == "broken":
+                raise OSError("Synthetic disconnect")
+            return {"event": "hand"}
+        if self.photo == "broken":
+            return {"event": "unavailable"}
+        stop.pose({"marker": "consenting", "checks": [100, 100, 51], "jpeg": self.frame(100)})
+        stop.wait(.45)
+        for n in range(180):
+            if stop.is_set():
+                self.cancelled.set()
+                break
+            if self.photo == "stall" and n == 12:
+                stop.wait(1.8)
+            if self.photo == "stall" and n == 30:
+                stop.pose({"marker": "crowd", "checks": []})
+                stop.wait(3)
+                break
+            stop.pose({"marker": "live", "checks": [100] * 3, "jpeg": self.frame(60 + n)})
+            stop.wait(.088)
+        return {"event": "timeout"}
 
 
-@unittest.skipIf(sync_playwright is None, "Playwright or Pillow unavailable")
+@unittest.skipIf(sync_playwright is None, "Playwright, Pillow or zxing-cpp unavailable")
 class BrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -92,6 +110,8 @@ class BrowserTests(unittest.TestCase):
         self.page=self.browser.new_page(reduced_motion="reduce",viewport={"width":1280,"height":720})
         self.page.set_default_timeout(14000)
         self.errors=[]
+        self.actions=[]
+        self.page.on("request",lambda r:self.actions.append(r.post_data_json) if r.method=="POST" else None)
         self.requests=[]
         self.page.on("pageerror",lambda exc:self.errors.append(str(exc)))
         self.page.on("request",lambda req:self.requests.append(req.url))
@@ -156,238 +176,325 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(self.page.evaluate("window.captures"),0)
             self.assertFalse([u for u in self.requests if not u.startswith((self.url,"blob:","data:"))])
             self.assertEqual(self.errors,[])
+            self.assertFalse([u for u in self.requests if "/voices/" in u])
+            self.assertTrue(all(a.get("session") and a.get("id") for a in self.actions))
+            self.assertEqual(self.page.evaluate("localStorage.length+sessionStorage.length"),0)
         finally:
             self.page.close()
 
-    def test_four_rehearsals_without_input(self):
-        self.start("?speed=6")
-        p=self.page
-        for name in ("taoist","gull","brewer","wind"):
-            self.phase("ticket",key=name)
-            self.assertEqual(self.observe("document.getElementById('actor').dataset.render"),"3d")
-            self.assertIn(BY_KEY[name].gift,self.observe("document.getElementById('print').getAttribute('aria-label')"))
-            self.assertIn(BY_KEY[name].name,self.observe("document.getElementById('giftTitle').innerText"))
-            self.phase("door")
+    def test_full_rehearsal_with_real_glbs_and_no_controls(self):
+        self.start("?speed=19&ip=gull")
+        for key in RING:
+            self.phase("stamp", key=key)
+            self.assertEqual(self.observe("document.getElementById('actor').dataset.render"), "3d")
+            self.assertIn(SCRIPTS[key]["stamp"]["gift"], self.observe("document.querySelector('#notebook').innerText"))
+            self.assertEqual(self.observe("document.getElementById('viewfinder').width"), 1)
+            if key != RING[-1]:
+                self.phase("door")
+                self.assertEqual(self.observe("document.querySelector('.pane.next').dataset.window"),
+                                 RING[RING.index(key)+1])
+        self.phase("finale")
         self.assert_untouched()
-        states=self.observe("window.phases")
-        self.assertEqual(p.evaluate("localStorage.length"),0)
-        for name in BY_KEY:
-            self.assertEqual([s for s,key in states if key==name],
-              ["opening","intro","listen","answer","invite","offer","pose","countdown","postcard","action","reward","encore","gift","ticket","goodbye","return"])
-        self.assertEqual(len(self.server.station.visits),4)
-        self.assertTrue(all(v.ticket.response=="demo" for v in self.server.station.visits.values()))
+        states = self.observe("window.phases")
+        for key in RING:
+            steps = [p for p, k in states if k == key]
+            for field in ("listen", "ask", "answer"):
+                self.assertEqual(steps.count(field), 3, (key, steps))
+            for field in ("opening", "greeting", "intro", "action", "reward", "encore", "offer",
+                          "pose", "countdown", "postcard", "stamp"):
+                self.assertIn(field, steps)
+            self.assertEqual("refer" in steps, key != RING[-1])
+        self.assertEqual(self.observe("document.querySelectorAll('.stamps .imprint').length"), 4)
+        session = next(iter(self.server.station.sessions.values()))
+        self.assertEqual(session.met, RING)
+        self.assertEqual(len(session.cards), 12)
+        self.assertIn("wind-3h", session.cards)
+        self.assertEqual(len({a["session"] for a in self.actions}), 1)
+        self.assertEqual([a["round"] for a in self.actions if a["action"] == "talk"], [0, 1, 2] * 4)
+        self.phase("door")
+        self.assertEqual(self.observe("document.querySelectorAll('.slot.met').length"), 0)
+        self.assert_untouched()
+        self.assertIn("reset", [a["action"] for a in self.actions])
 
-    def test_explicit_keys_and_portrait_fallback(self):
-        p=self.page
-        p.add_init_script("""const orig=HTMLCanvasElement.prototype.getContext;
-          HTMLCanvasElement.prototype.getContext=function(k,...args){
-            if(k.startsWith('webgl'))return null
-            return orig.call(this,k,...args)
+    def test_manual_keys_book_portraits_reduced_motion_and_reset(self):
+        p = self.page
+        p.add_init_script("""const original=HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext=function(kind,...options){
+            if(kind.startsWith("webgl"))return null
+            return original.call(this,kind,...options)
           }""")
-        self.start("?mode=manual&ip=gull&speed=2")
+        self.start("?mode=manual&ip=wind&speed=6")
         p.keyboard.press("Space")
-        self.assertIn("再敲一下",p.locator("#caption").inner_text())
+        self.assertIn("再敲一下", p.locator("#caption").inner_text())
         p.keyboard.press("Space")
-        self.phase("choice")
+        self.phase("listen", key="wind")
+        self.assertEqual(p.locator("#actor").get_attribute("data-render"), "portrait")
+        self.assertTrue(p.locator("#portrait").is_visible())
+        self.assertEqual(p.evaluate("document.getAnimations().length"), 0)
+        p.keyboard.press("ArrowLeft")
+        self.phase("answer")
+        self.assertIn("栈桥", p.locator("#said").inner_text())
+        self.phase("fact")
+        p.locator("#collect").click()
+        self.phase("listen")
+        p.keyboard.press("Space")
+        self.phase("fact")
+        self.assertEqual(p.locator("#card").get_attribute("data-card"), "wind-2")
+        self.phase("listen")
         p.keyboard.press("ArrowRight")
+        self.phase("fact")
+        self.assertEqual(p.locator("#card").get_attribute("data-card"), "wind-3h")
         self.phase("action")
-        self.assertEqual(p.locator("#actor").get_attribute("data-render"),"portrait")
+        self.assertIn("左右挥手", p.locator("#action").inner_text())
+        self.phase("offer")
         p.keyboard.press("Space")
-        self.phase("ticket",20000)
-        self.assertIn("面包",p.locator("#print").get_attribute("aria-label"))
-        with p.expect_download() as download:
-            p.keyboard.press("s")
-        with Image.open(download.value.path()) as image:
-            self.assertEqual(image.size,(1600,768))
-            self.assertEqual(image.getpixel((1154,5))[3],0)
-        p.keyboard.press("Escape")
-        self.phase("door")
+        self.phase("stamp")
+        self.assertNotIn("pose", [x[0] for x in p.evaluate("phases")])
+        self.assertEqual([a["choice"] for a in self.actions if a["action"] == "talk"], [0, 2, 1])
+        self.assertEqual(p.evaluate("document.getAnimations().length"), 0)
+        code = p.locator("#notebook canvas")
+        before = code.bounding_box()["width"]
+        code.click()
+        self.assertGreater(code.bounding_box()["width"], before * 2)
+        code.click()
         p.keyboard.press("b")
-        p.locator("#collection button").wait_for()
-        self.assertEqual(p.locator("#collection button").count(),1)
-        p.keyboard.press("Escape")
-        p.locator("#book").wait_for(state="hidden")
-        self.phase("door")
-        p.keyboard.press("F1")
-        p.locator("#help").wait_for()
+        p.locator("#book").wait_for()
+        self.assertEqual(p.locator("#collection details").count(), 3)
+        self.assertEqual(p.locator("#collection canvas").count(), 1)
         p.keyboard.press("Escape")
         self.phase("door")
-        self.assertEqual(p.locator("#print").evaluate("c=>c.width"),1)
-
-    def test_device_branch_photo_and_automatic_erasure(self):
-        sensor=SimulatedPerson(photo=True)
-        self.server.station=Station(sensor,"desktop")
-        self.start()
-        p=self.page
-        self.phase("pose",52000)
-        v=next(iter(self.server.station.visits.values()))
-        self.assertIsNone(v.ticket)
-        self.assertEqual(sensor.events,["listen","party","talk","booth"])
-        pixel="document.getElementById('viewfinder').getContext('2d').getImageData(200,200,1,1).data[0]"
-        self.assertEqual(self.observe("document.getElementById('viewfinder').width"),1600)
-        first=self.observe(pixel)
-        self.phase("countdown",9500)
-        self.assertGreater(self.observe(pixel),first)
-        self.phase("postcard",7800)
-        self.assertFalse(self.server.station.feedback(next(iter(self.server.station.visits))).get("jpeg"))
-        red=self.observe(pixel)
-        self.page.wait_for_timeout(390)
-        self.assertEqual(self.observe(pixel),red)
-        self.assertNotIn("jpeg",self.observe("JSON.stringify(localStorage)"))
-        self.assertNotIn("data:image",self.observe("JSON.stringify(localStorage)"))
-        self.phase("action",19500)
-        self.assertEqual(self.observe("document.getElementById('viewfinder').width"),1)
-        self.phase("ticket",29000)
-        self.assertEqual(v.ticket.choice,v.resident.routes[1].label)
-        self.assertEqual(sensor.events,["listen","party","talk","booth",v.resident.gesture])
-        self.assertEqual(v.ticket.response,"hand")
-        self.assert_untouched()
-        self.phase("door",32000)
-        self.assertEqual(p.locator("#print").evaluate("c=>c.width"),1)
-        self.assertNotIn("jpeg",repr(vars(v)))
-
-    def test_interrupt_during_preview_erases_immediately(self):
-        sensor=SimulatedPerson(photo=True)
-        self.server.station=Station(sensor,"board")
-        self.start()
-        self.phase("pose",53000)
-        self.assertEqual(self.observe("document.getElementById('viewfinder').width"),1600)
-        self.page.keyboard.press("Escape")
-        self.phase("door")
-        self.assertEqual(self.observe("document.getElementById('viewfinder').width"),1)
-        self.assertEqual(self.observe("document.getElementById('mirror').hidden"),True)
-        self.page.wait_for_timeout(650)
-        self.assertNotIn("booth",[a.op for a in self.server.station.active.values()])
-        self.assertFalse(any(v.ticket for v in self.server.station.visits.values()))
-        self.assertNotIn("postcard",[p[0] for p in self.observe("window.phases")])
-
-    def test_incomplete_group_and_stalled_preview_never_take_a_picture(self):
-        class Interruption(SimulatedPerson):
-            def sense(self, action, stop, labels=None):
-                if action=="party":
-                    return {"event":"group","count":1,"cue":"red"}
-                if action=="talk":
-                    for marker in ("ready","speaking","next","thinking","voicing"):
-                        stop.report(marker)
-                        if stop.wait(.45):return {"event":"cancelled"}
-                    # A stray legacy payload must never be played as a character voice.
-                    clip=ASSETS["/voices/gull-invite.wav"].read_bytes()
-                    return {"event":"answered","index":0,"parts":1,"engine":"local",
-                            "wave":base64.b64encode(clip).decode("ascii"),"line":"测试回应，来自本地语音。"}
-                if action!="booth":
-                    return super().sense(action,stop,labels)
-                frame=io.BytesIO()
-                Image.new("RGB",(640,480),"#206189").save(frame,format="JPEG")
-                jpeg=base64.b64encode(frame.getvalue()).decode("ascii")
-                stop.pose({"marker":"consenting","checks":[100,50],"jpeg":jpeg})
-                stop.wait(.85)
-                for _ in range(12):
-                    if stop.is_set():return {"event":"cancelled"}
-                    stop.pose({"marker":"live","checks":[100,100],"jpeg":jpeg})
-                    stop.wait(.1)
-                stop.wait(2.2)
-                for _ in range(26):
-                    if stop.is_set():return {"event":"cancelled"}
-                    stop.pose({"marker":"live","checks":[100,100],"jpeg":jpeg})
-                    stop.wait(.1)
-                stop.pose({"marker":"crowd","checks":[]})
-                stop.wait(4)
-                return {"event":"timeout"}
-        from knock.lines import GREETINGS
-        sensor=Interruption()
-        self.page.add_init_script("""
-          window.dynamicLines=[]
-          const originalStart=AudioBufferSourceNode.prototype.start
-          AudioBufferSourceNode.prototype.start=function(...args){
-            if(document.body?.dataset.phase==='answer' && this.buffer?.duration>1)
-              window.dynamicLines.push([this.context.state,document.querySelector('#caption').textContent])
-            return originalStart.apply(this,args)
-          }
-        """)
-        self.server.station=Station(sensor,"board")
-        self.start()
-        self.phase("intro")
-        person=next(iter(self.server.station.visits.values())).resident
-        self.assertEqual(self.observe("document.getElementById('caption').textContent"),GREETINGS[person.key]["red"])
-        self.observe_selector("body[data-hearing='voicing']")
-        self.assertNotIn("轮到你", self.observe("document.getElementById('caption').textContent"))
-        self.phase("answer",8000)
-        self.assertIn("测试回应",self.observe("document.getElementById('caption').textContent"))
-        self.phase("offer",30000)
-        self.assertEqual(self.observe("window.dynamicLines"),[])
-        self.assertFalse(any("-undefined.wav" in request for request in self.requests))
-        self.observe_selector("#checks>div:nth-child(2)")
-        self.assertTrue(self.observe("document.getElementById('mirror').hidden"))
-        self.phase("pose")
-        self.phase("offer",4400)
-        self.assertTrue(self.observe("document.getElementById('mirror').hidden"))
-        self.assertEqual(self.observe("document.getElementById('viewfinder').width"),1)
-        self.phase("pose",4800)
-        self.phase("offer",5500)
-        self.assertIn("最多三位",self.observe("document.getElementById('hint').textContent"))
-        self.assertTrue(self.observe("document.getElementById('mirror').hidden"))
-        self.assertNotIn("postcard",[p[0] for p in self.observe("window.phases")])
-        self.assert_untouched()
-        self.page.keyboard.press("Escape")
-        self.phase("door")
-
-    def test_unplugged_camera_no_capture(self):
-        sensor=SimulatedPerson(broken=True)
-        self.server.station=Station(sensor,"board")
-        self.start()
-        self.phase("ticket",59000)
-        v=next(iter(self.server.station.visits.values()))
-        self.assertEqual(v.ticket.choice,"")
-        self.assertEqual(v.ticket.response,"skip")
-        self.assertNotIn("answer",[p[0] for p in self.observe("window.phases")])
-        self.assertNotIn("pose",[p[0] for p in self.observe("window.phases")])
-        self.phase("door",34000)
-        self.assertNotIn("peace",sensor.events)
-        self.assertNotIn("photo",sensor.events)
-        self.assert_untouched()
-
-    def test_cancel_on_help_stops_inputs_and_touch_works(self):
-        sensor=SimulatedPerson()
-        self.server.station=Station(sensor,"board")
-        p=self.page
-        self.start()
-        p.keyboard.press("F1")
-        p.locator("#help").wait_for()
-        p.wait_for_timeout(500)
-        self.assertFalse(self.server.station.active)
-        self.assertNotIn("photo",sensor.events)
-        p.keyboard.press("Escape")
-        self.phase("door")
-        p.locator("#stageTouch").click(position={"x":631,"y":411})
-        p.locator("#stageTouch").click(position={"x":631,"y":411})
-        self.phase("intro")
-        self.assertEqual(p.locator("#who").inner_text() in [r.name for r in BY_KEY.values()],True)
-        p.keyboard.press("Escape")
-        self.phase("door")
-        self.assertFalse(any(v.ticket for v in self.server.station.visits.values()))
-
-    def test_small_screens_and_operator_start(self):
-        p=self.page
-        self.start("?mode=manual&speed=1.4")
+        self.assertEqual(p.locator(".slot.met,.pane.met,#collection details").count(), 0)
+        self.assertFalse(self.server.station.sessions)
+        p.keyboard.press("d")
         p.keyboard.press("4")
-        self.phase("action",49000)
-        self.assertIn("挥手",p.locator("#action").inner_text())
-        for width,height in ((320,640),(390,844),(768,1024),(1024,768),(1280,720),(1920,800)):
-            p.set_viewport_size({"width":width,"height":height})
-            rect=p.locator("#action").bounding_box()
-            self.assertGreaterEqual(rect["x"],0)
-            self.assertLessEqual(rect["x"]+rect["width"],width+1)
-            self.assertLessEqual(rect["y"]+rect["height"],height)
-        self.phase("ticket",29000)
-        for width,height in ((320,640),(390,844),(768,1024),(1024,768),(1280,720),(1920,800)):
-            p.set_viewport_size({"width":width,"height":height})
-            rect=p.locator("#keepsake").bounding_box()
-            self.assertGreaterEqual(rect["x"],0)
-            self.assertLessEqual(rect["x"]+rect["width"],width+1)
-            self.assertLessEqual(rect["y"]+rect["height"],height)
-            self.assertLessEqual(p.evaluate("document.body.scrollWidth"),width)
-        self.assertEqual(p.evaluate("localStorage.length"),0)
+        self.phase("intro", key="brewer")
+        p.keyboard.press("Escape")
+        self.phase("door")
+        p.keyboard.press("F1")
+        p.locator("#help").wait_for()
+        p.locator("#help button").click()
+        self.phase("door")
+
+    def test_idle_session_expires_at_ninety_seconds(self):
+        # Shorten exactly the outside timer. Do not speed up the real sensor path.
+        self.page.add_init_script("""const nativeTimeout=window.setTimeout;
+            window.setTimeout=(fn,ms,...args)=>{
+              if(ms>=89000&&ms<=90000){window.outsideTimeout=ms;ms=900}
+              return nativeTimeout(fn,ms,...args)
+            }""")
+        self.start("?speed=17&ip=gull")
+        self.phase("stamp")
+        self.page.keyboard.press("d")
+        self.phase("door")
+        self.assertEqual(self.page.locator(".slot.met").count(), 1)
+        self.assertGreaterEqual(self.page.evaluate("window.outsideTimeout"), 89000)
+        self.page.locator(".slot.met").wait_for(state="detached")
+        self.assertFalse(self.server.station.sessions)
+        self.assertEqual(self.page.locator(".pane.next").count(), 0)
+
+    def fast_dialogue(self):
+        # Keep camera deadlines and cancellation real. Advance only the text-only steps.
+        self.page.add_init_script("""
+          document.addEventListener('DOMContentLoaded',()=>{
+            new MutationObserver(()=>{
+              const phase=document.body.dataset.phase
+              if(['greeting','intro','ask','answer','fact','declined','story','reward','encore','invite','miss'].includes(phase)){
+                setTimeout(()=>{
+                  if(phase===document.body.dataset.phase)
+                    window.dispatchEvent(new KeyboardEvent('keydown',{key:' '}))
+                },90)
+              }
+            }).observe(document.body,{attributes:true,attributeFilter:['data-phase']})
+          })
+        """)
+
+    def synthetic(self, **options):
+        sensor = SimulatedPerson(**options)
+        self.server.station = Station(sensor, "board")
+        self.fast_dialogue()
+        self.start()
+        return sensor
+
+    def test_live_path_real_feedback_and_mirrored_consented_capture(self):
+        sensor = self.synthetic()
+        p = self.page
+        self.phase("listen")
+        p.locator("#words").filter(has_text="现场字幕样本").wait_for()
+        self.assertGreater(p.locator("#wave i").evaluate_all("els=>Math.max(...els.map(e=>e.clientHeight))"), 25)
+        self.phase("action")
+        p.locator('#progressRing[stroke-dashoffset="27"]').wait_for()
+        self.phase("offer")
+        self.observe_selector("#checks>div:nth-child(3)")
+        self.assertEqual(p.locator("#viewfinder").evaluate("el=>el.width"), 1)
+        self.phase("pose")
+        self.assertEqual(sensor.events[:5], ["listen", "party", "talk", "talk", "talk"])
+        self.assertEqual(sensor.events[-1], "booth")
+        self.assertEqual(sensor.events[-2], SCRIPTS[p.locator("body").get_attribute("data-key")]["gesture"])
+        pixel = "document.getElementById('viewfinder').getContext('2d').getImageData(200,200,1,1).data"
+        first = self.observe(pixel+"[0]")
+        self.assertGreater(first, 40)
+        self.assertLess(self.observe(pixel+"[2]"), 90)
+        self.phase("countdown", 9500)
+        self.assertGreater(self.observe(pixel+"[0]"), first)
+        self.phase("postcard", 8400)
+        red = self.observe(pixel+"[0]")
+        p.wait_for_timeout(340)
+        self.assertEqual(self.observe(pixel+"[0]"), red)
+        self.assertFalse(self.server.station.active)
+        with p.expect_download() as dl:
+            p.keyboard.press("s")
+        with Image.open(dl.value.path()) as shot:
+            self.assertEqual(shot.size, (1600, 960))
+        p.keyboard.press("Space")
+        self.phase("stamp")
+        self.assertEqual(p.locator("#viewfinder").evaluate("el=>el.width"), 1)
+        self.assertEqual(p.locator("#said").text_content(), "")
+        self.assertEqual(p.locator("#words").text_content(), "")
+        raw = p.locator("#notebook canvas").evaluate("c=>c.toDataURL().split(',')[1]")
+        qr = zxingcpp.read_barcode(Image.open(io.BytesIO(base64.b64decode(raw))))
+        self.assertIn("叩门有礼", qr.text)
+        self.assertNotIn("现场字幕样本", qr.text)
+        self.assertNotIn("http", qr.text)
+        self.assertNotIn("jpeg", qr.text)
+        self.assertEqual(next(iter(self.server.station.visits.values())).receipt["stamp"]["response"], "hand")
+
+    def test_stalled_frame_or_incomplete_consent_never_finishes(self):
+        self.synthetic(photo="stall")
+        self.phase("pose")
+        self.phase("offer", 4600)
+        self.assertEqual(self.observe("document.getElementById('viewfinder').width"), 1)
+        self.phase("pose", 4400)
+        self.phase("offer", 4300)
+        self.assertIn("最多三位", self.page.locator("#hint").inner_text())
+        self.assertNotIn("postcard", [x[0] for x in self.observe("phases")])
+        self.page.keyboard.press("Escape")
+        self.phase("door")
+        self.assertTrue(self.page.locator("#mirror").is_hidden())
+
+    def test_hidden_page_interrupts_capture_and_clears_camera(self):
+        sensor = self.synthetic()
+        self.phase("pose")
+        self.assertEqual(self.observe("document.getElementById('viewfinder').width"), 1600)
+        self.page.evaluate("""()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true})
+            document.dispatchEvent(new Event('visibilitychange'))}""")
+        self.phase("paused")
+        self.assertTrue(sensor.cancelled.wait(2))
+        self.assertTrue(self.page.locator("#mirror").is_hidden())
+        self.assertEqual(self.observe("document.getElementById('viewfinder').width"), 1)
+        self.assertNotIn("postcard", [x[0] for x in self.observe("phases")])
+        self.page.evaluate("""()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))}""")
+        self.phase("stamp")
+        self.assertEqual(sensor.events.count("booth"), 1)
+
+    def test_hidden_page_closes_continuous_preview_and_unconfirmed_booth(self):
+        class StreamingDevice(SimulatedPerson):
+            def stream(self, session):
+                frame = self.frame(180)
+                while session.alive():
+                    seq, op = session.command()
+                    packet = {"seq": seq, "jpeg": frame}
+                    if op == "listen":
+                        packet["result"] = {"event": "double_knock"}
+                    elif op == "party":
+                        packet["result"] = {"event": "group", "count": 2}
+                    elif op == "talk":
+                        packet["result"] = {"event": "answered", "heard": ["跳过"]}
+                    elif op in ("wave", "fist", "palm", "push"):
+                        packet["result"] = {"event": "hand"}
+                    elif op == "booth":
+                        packet.update(marker="consenting", checks=[100, 31])
+                    session.accept(packet)
+                    self.cancelled.wait(.08)
+                self.cancelled.set()
+
+        device = StreamingDevice()
+        self.server.station = Station(device, "board")
+        self.fast_dialogue()
+        self.start()
+        p = self.page
+        self.observe_selector("#mini.receiving:not([hidden])")
+        self.phase("offer")
+        self.observe_selector("#checks>div:nth-child(2)")
+        self.assertTrue(p.locator("#mirror").is_visible())
+        self.assertTrue(p.locator("#photoSave").is_hidden())
+        self.assertEqual(p.locator("#viewfinder").evaluate("c=>c.width"), 1600)
+        p.evaluate("""()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true})
+            document.dispatchEvent(new Event('visibilitychange'))}""")
+        self.phase("paused")
+        self.assertTrue(device.cancelled.wait(2))
+        for canvas in ("#monitor", "#viewfinder"):
+            self.assertEqual(p.locator(canvas).evaluate("c=>c.width"), 1)
+        self.assertTrue(p.locator("#mini").is_hidden())
+        self.assertTrue(p.locator("#mirror").is_hidden())
+        self.assertNotIn("countdown", [x[0] for x in self.observe("phases")])
+        self.assertIn("unview", [a["action"] for a in self.actions])
+
+    def test_pause_cancels_listener_and_touch_knock_works(self):
+        sensor = self.synthetic(photo="standby")
+        self.page.locator("#source").filter(has_text="听敲门声").wait_for()
+        self.page.keyboard.press("F1")
+        self.page.locator("#help").wait_for()
+        self.assertTrue(sensor.cancelled.wait(2))
+        self.assertFalse(self.server.station.active)
+        self.page.locator("#help button").click()
+        self.phase("door")
+        self.page.locator("#stageTouch").dblclick()
+        self.phase("listen")
+        self.page.keyboard.press("Escape")
+        self.phase("door")
+        self.assertNotIn("booth", sensor.events)
+        self.assertFalse(any(v.receipt for v in self.server.station.visits.values()))
+
+    def test_photo_decline_still_allows_gesture(self):
+        sensor = self.synthetic(decline=False)
+        self.phase("stamp")
+        self.assertEqual(sensor.events.count("talk"), 3)
+        self.assertNotIn("booth", sensor.events)
+        self.assertEqual(len(sensor.events), 6)
+        self.assertIn("action", [p[0] for p in self.observe("phases")])
+
+    def test_camera_decline_skips_all_further_camera_operations(self):
+        sensor = self.synthetic(decline=True)
+        self.phase("stamp")
+        self.assertEqual(sensor.events, ["listen","party","talk","talk","talk"])
+        self.assertNotIn("action", [p[0] for p in self.observe("phases")])
+        self.assertNotIn("offer", [p[0] for p in self.observe("phases")])
+
+    def test_disconnected_camera_still_delivers_travel_page(self):
+        self.synthetic(photo="broken")
+        self.phase("stamp")
+        states = [name for name, _ in self.observe("phases")]
+        self.assertIn("miss", states)
+        self.assertNotIn("pose", states)
+        self.assertNotIn("postcard", states)
+        self.assertEqual(next(iter(self.server.station.visits.values())).receipt["stamp"]["response"], "skip")
+        self.assertEqual(self.page.locator("#viewfinder").evaluate("c=>c.width"), 1)
+
+    def test_reset_during_live_answer_drops_caption_and_provider(self):
+        device = self.synthetic()
+        p = self.page
+        self.phase("listen")
+        p.locator("#words").filter(has_text="现场字幕样本").wait_for()
+        first_sid = self.actions[0]["session"]
+        p.keyboard.press("Escape")
+        self.phase("door")
+        self.assertTrue(device.cancelled.wait(2))
+        self.assertNotIn(first_sid, self.server.station.sessions)
+        self.assertNotIn("现场字幕样本", p.locator("body").text_content())
+        self.assertTrue(p.locator("#listening").is_hidden())
+
+    def test_viewport_containment(self):
+        self.start("?ip=taoist&speed=10")
+        self.phase("action")
+        for width, height in ((320, 640), (768, 1024), (1280, 720), (1707, 1067), (1920, 800)):
+            self.page.set_viewport_size({"width": width, "height": height})
+            self.page.wait_for_timeout(35)
+            rect = self.page.locator("#stage").bounding_box()
+            self.assertGreaterEqual(rect["x"], -1)
+            self.assertLessEqual(rect["x"] + rect["width"], width + 1)
+            self.assertGreaterEqual(rect["y"], -1)
+            self.assertLessEqual(rect["y"] + rect["height"], height + 1)
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     unittest.main()

@@ -19,8 +19,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from knock.__main__ import Signal
-from knock.dialogue import Conversation, RATE, in_context
-from knock.story import BY_KEY
+from knock.dialogue import Conversation, RATE, answer_round
+from knock.script import SCRIPTS as RESIDENTS
 
 SCRIPTS = {
     "brewer": ("我想敬那位冒雨帮我修自行车的师傅。",),
@@ -90,9 +90,9 @@ def feed_synthetic(raw,signal,board):
 def run(engine, board=None):
     make_fixtures()
     report = []
-    output = bytearray()
     for key,phrases in SCRIPTS.items():
-        r=BY_KEY[key]
+        r = RESIDENTS[key]
+        index = 2 if key == "brewer" else 0
         count=len(phrases)
         # One recording per test guest, with a short gap for the next person.
         guests=[(OUT/f"{key}-{i}.wav").read_bytes() for i in range(count)]
@@ -109,7 +109,7 @@ def run(engine, board=None):
             feed_synthetic(sample,signal,board)
             t=time.monotonic()
             heard=signal.turn.finish(signal)
-            answer=engine.reply(r,heard,count,signal)
+            answer = answer_round(key, index, heard, chat=engine.chat, stop=signal)
             elapsed=round(time.monotonic()-t,2)
         finally:
             signal.set()
@@ -117,25 +117,12 @@ def run(engine, board=None):
             feedback.join(1)
         if answer.get("event")!="answered" or len(heard)!=count:
             raise AssertionError((key,heard,answer.get("event")))
-        said=answer.get("line") or r.lines()[answer["field"]]
-        def recording(field):
-            path=ROOT/"web/voices/eleven"/f"{key}-{field}.wav"
-            return path.read_bytes() if path.is_file() else None
-        response=recording(answer.get("field"))
         greeting={1:"hello",2:"pair",3:"trio"}[count]
-        act=recording(greeting)
-        entry=dict(role=r.name, greeting=r.lines()[greeting], guests=phrases, heard=heard,
-                   normalized=[in_context(r,x) for x in heard],
-                   answer=said, engine=answer["engine"], seconds=elapsed)
+        entry = dict(role=r["name"], greeting=r["lines"][greeting], guests=phrases,
+                     heard=answer["heard"], answer=answer["reply"], path=answer["path"],
+                     card=answer["card"], seconds=elapsed)
         print(entry,flush=True)
         report.append(entry)
-        if response:(OUT/f"reply-{key}.wav").write_bytes(response)
-        output.extend(bytes(48000))
-        output.extend(bytes(22560).join(pcm(x,24000) for x in [act,*guests,response] if x))
-        output.extend(bytes(19200))
-    with wave.open(str(OUT/"dialogue.wav"),"wb") as f:
-        f.setparams((1,2,24000,0,"NONE","NONE"))
-        f.writeframes(output)
     (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
     return report
 

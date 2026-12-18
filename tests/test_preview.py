@@ -1,183 +1,245 @@
-"""Continuous preview and camera-driven topics. No camera, network TTS or real people."""
-import base64
-import io
-from pathlib import Path
+"""Continuous preview tests with in-memory events. Never open a camera or a browser."""
+import array
+import threading
 import time
 import unittest
 import uuid
-from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock, patch
 
-from knock.__main__ import Station, Signal, Busy, WEB
-from knock.preview import Preview
-from knock.dialogue import Conversation
-from knock.encounter import select_question
-from knock.story import RESIDENTS, BY_KEY
-from knock.lines import GREETINGS
-from knock.local_chat import prompt_for
+from knock.__main__ import Station, Signal, Busy
 from knock.live_worker import VisualTurn
-from knock.eleven import body, synthesize
-import test_browser
+from knock.preview import Preview, SOURCE
+from knock.script import SCRIPTS
 
 
 class StreamDevice:
-    ready=True
-    def __init__(self):
-        from PIL import Image, ImageDraw
-        self.frames=[]
-        with Image.open(WEB/"scenes/rehearsal.png") as im:
-            for red in [32,208]:
-                plate=im.convert("RGB").resize((640,480))
-                ImageDraw.Draw(plate).rectangle((12,12,45,45),fill=(red,92,54))
-                buf=io.BytesIO()
-                plate.save(buf,"JPEG")
-                self.frames.append(base64.b64encode(buf.getvalue()).decode())
-        self.stopped=False
-        self.admit=False
-        self.enter=False
-        self.break_view=False
-        self.decline=False
-        self.counter=0
-        self.count=3
+    """Synthetic stream also used with real JPEG fixtures by tools/graphics/live_screens."""
+    ready = True
 
-    def stream(self,session):
-        seq=-1
+    def __init__(self):
+        self.frames = ["/9j/first", "/9j/second"]
+        self.stopped = False
+        self.admit = False
+        self.enter = False
+        self.break_view = False
+        self.decline = False
+        self.counter = 0
+        self.count = 3
+        self.offering = threading.Event()
+
+    def stream(self, session):
         while session.alive():
-            number,op=session.command()
-            if seq!=number:
-                seq=number
-                start=time.monotonic()
-            self.counter+=1
-            t=time.monotonic()-start
-            pkt={"seq":seq,"jpeg":self.frames[self.counter%2]}
-            if op=="listen":
-                pkt["marker"]="ready"
-                if self.enter:pkt["result"]={"event":"double_knock"}
-            if op=="party":
-                pkt["result"]={"event":"group","count":self.count,"pose":"wave"}
-            if op=="talk":
-                pkt["marker"]="speaking"
-                if t>.8:
-                    pkt["result"]=({"event":"declined","noCamera":True} if self.decline else
-                        {"event":"answered","line":"听见啦，送你一朵云。","parts":self.count,"index":2,"engine":"local"})
-            if op=="booth":
-                pkt.update(marker="live" if self.admit else "consenting",checks=[100]*(self.count-1)+[100 if self.admit else 35])
-            if op in {"push","fist","palm","wave"}:
-                pkt.update(marker="hold",checks=[45])
-                if t>1.6:pkt["result"]={"event":"hand"}
-            if not self.break_view:session.accept(pkt)
-            time.sleep(.075)
-        self.stopped=True
+            seq, op = session.command()
+            self.counter += 1
+            packet = {"seq": seq, "jpeg": self.frames[self.counter % 2]}
+            if op == "listen":
+                packet["marker"] = "ready"
+                if self.enter:
+                    packet["result"] = {"event": "double_knock"}
+            elif op == "party":
+                packet["result"] = {"event": "group", "count": self.count, "pose": "wave"}
+            elif op == "talk":
+                packet["result"] = {"event": "answered", "heard": ["关掉摄像头" if self.decline else "随便"]}
+            elif op == "booth":
+                packet.update(marker="live" if self.admit else "consenting",
+                              checks=[100]*(self.count-1) + [100 if self.admit else 35])
+            elif op in {"push", "fist", "palm", "wave"}:
+                packet.update(marker="hold", checks=[100], result={"event": "hand"})
+            if not self.break_view:
+                session.accept(packet)
+                if op == "booth":
+                    self.offering.set()
+            time.sleep(.015)
+        self.stopped = True
 
 
 class PreviewTests(unittest.TestCase):
+    def setUp(self):
+        self.key, self.sid = str(uuid.uuid4()), str(uuid.uuid4())
+        self.device = StreamDevice()
+        self.app = Station(self.device, "board")
+        self.addCleanup(self.close)
+
+    def act(self, op, **extra):
+        return self.app.act(op, self.key, self.sid, **extra)
+
+    def close(self):
+        viewer = self.app.viewer
+        self.act("reset")
+        if viewer:
+            viewer.worker.join(1)
+            self.assertFalse(viewer.worker.is_alive())
+
     def test_latest_frame_only_stale_seq_and_close(self):
-        p=Preview(None,"abc")
-        p.accept({"seq":0,"jpeg":"/9j/first"})
-        p.accept({"seq":0,"jpeg":"/9j/last"})
-        p.accept({"seq":7,"jpeg":"/9j/other"})
-        self.assertEqual(p.view(None),dict(jpeg="/9j/last",serial=2))
-        p.updated-=1
-        self.assertEqual(p.view(None),{"waiting":True})
+        p = Preview(None, "abc")
+        p.accept({"seq": 0, "jpeg": "/9j/first"})
+        p.accept({"seq": 0, "jpeg": "/9j/last"})
+        p.accept({"seq": 7, "jpeg": "/9j/other"})
+        self.assertEqual(p.view(None), dict(jpeg="/9j/last", serial=2))
+        p.updated -= 1
+        self.assertEqual(p.view(None), {"waiting": True})
         p.close()
         self.assertTrue(p.view(None)["closed"])
         self.assertIsNone(p.frame)
 
-    def test_one_visitor_only_and_opt_out(self):
-        device=StreamDevice()
-        app=Station(device,"board")
-        key,other=str(uuid.uuid4()),str(uuid.uuid4())
-        app.act("view",key)
-        self.assertTrue(app.view(other)["closed"])
-        self.assertRaises(Busy,app.act,"view",other)
-        app.act("tap",key)
-        device.decline=True
-        self.assertTrue(app.act("talk",key)["noCamera"])
-        self.assertTrue(app.view(key)["closed"])
-        self.assertEqual(app.act("view",key)["event"],"unavailable")
-        self.assertNotIn("jpeg",str(app.status()))
+    def test_one_viewer_only_and_camera_opt_out(self):
+        self.assertEqual(self.act("view"), {"event": "view"})
+        other = str(uuid.uuid4())
+        self.assertTrue(self.app.view(other)["closed"])
+        with self.assertRaises(Busy):
+            self.app.act("view", other, self.sid)
+        self.act("tap")
+        self.device.decline = True
+        self.assertEqual(self.act("talk", round=1), {"event": "declined", "noCamera": True})
+        self.assertTrue(self.app.view(self.key)["closed"])
+        self.assertEqual(self.act("view")["event"], "unavailable")
+        self.assertNotIn("jpeg", str(self.app.status()))
+        for op in ("party", "gesture", "booth"):
+            self.assertEqual(self.act(op)["event"], "consent_required")
+
+    def test_preview_knock_greeting_talk_and_gesture(self):
+        self.act("view")
+        self.device.enter = True
+        opened = self.act("listen")
+        self.assertEqual(opened["entry"], "microphone")
+        self.assertEqual(self.act("party")["opening"]["id"], "trio")
+        for index in range(3):
+            reply = self.act("talk", round=index)
+            self.assertIn(reply["card"], SCRIPTS[opened["resident"]]["cards"])
+        self.assertEqual(self.act("gesture"), {"event": "done"})
+        self.assertEqual(self.act("stamp")["stamp"]["response"], "hand")
+        self.assertTrue(self.app.view(self.key)["closed"])
+        self.assertEqual(self.act("view")["event"], "unavailable")
+
+    def test_visible_before_agreement_and_expires_without_shutter(self):
+        self.act("view")
+        self.act("tap")
+        self.act("talk", round=1, choice=2)
+        with ThreadPoolExecutor(1) as worker:
+            pending = worker.submit(self.act, "booth")
+            try:
+                self.assertTrue(self.device.offering.wait(1))
+                self.assertIn("jpeg", self.app.view(self.key))
+                self.assertNotIn("jpeg", self.app.feedback(self.key))
+                self.device.admit = True
+                end = time.monotonic() + 1
+                while "jpeg" not in (packet := self.app.feedback(self.key)) and time.monotonic() < end:
+                    time.sleep(.01)
+                self.assertEqual(packet["checks"], [100]*3)
+                self.assertIn("jpeg", packet)
+                self.assertNotIn("jpeg", self.app.feedback(str(uuid.uuid4())))
+                self.assertNotIn("jpeg", str(self.app.status()))
+                self.device.break_view = True
+                time.sleep(.75)
+                self.assertEqual(self.app.feedback(self.key)["marker"], "paused")
+                self.assertTrue(self.app.view(self.key)["waiting"])
+            finally:
+                self.act("unview")
+            self.assertEqual(pending.result(timeout=1), {"event": "cancelled"})
+        self.assertEqual(self.app.feedback(self.key), {"marker": ""})
+        self.assertTrue(self.app.view(self.key)["closed"])
+        self.assertNotIn("/9j/", repr(self.app.visits))
+
+    def test_reset_closes_stream_and_active_listener(self):
+        self.act("view")
+        viewer = self.app.viewer
+        with ThreadPoolExecutor(1) as worker:
+            pending = worker.submit(self.act, "listen")
+            end = time.monotonic() + 1
+            while not self.app.feedback(self.key)["marker"] and time.monotonic() < end:
+                time.sleep(.01)
+            self.act("reset")
+            self.assertEqual(pending.result(timeout=1), {"event": "cancelled"})
+        viewer.worker.join(1)
+        self.assertTrue(self.device.stopped)
+        self.assertIsNone(viewer.frame)
+        self.assertFalse(self.app.visits)
+        self.assertFalse(self.app.sessions)
 
     def test_stable_pose_required_and_not_attributed_to_spectator(self):
-        for total,extra,ok in [(4,False,False),(9,False,True),(12,True,False)]:
-            t=VisualTurn("party")
-            boxes=[(.5,.38,.15,.2)]+([(.05,.15,.06,.09)] if extra else [])
-            pts=[(330,215)]*21
-            with patch("knock.live_worker.principal_hand",return_value=pts),patch("knock.live_worker.hand_shape",side_effect=[("palm" if i<total else "",50) for i in range(12)]):
+        for total, extra, ok in [(4, False, False), (9, False, True), (12, True, False)]:
+            turn = VisualTurn("party")
+            boxes = [(.5, .38, .15, .2)] + ([(.05, .15, .06, .09)] if extra else [])
+            pts = [(330, 215)]*21
+            shapes = [("palm" if i < total else "", 50) for i in range(12)]
+            with patch("knock.live_worker.principal_hand", return_value=pts), \
+                    patch("knock.live_worker.hand_shape", side_effect=shapes):
                 for i in range(12):
-                    data=t.update(boxes,[],[],"",640,480,i*.09)
-            self.assertEqual(data["result"].get("pose")=="palm",ok)
+                    data = turn.update(boxes, [], [], "", 640, 480, i*.09)
+            self.assertEqual(data["result"].get("pose") == "palm", ok)
 
-    def test_camera_changes_question_and_reply_context(self):
-        for r in RESIDENTS:
-            field,line=select_question(r,1,{"pose":"wave","cue":"blue"})
-            self.assertEqual(line,GREETINGS[r.key]["wave"])
-            field2,line2=select_question(r,1,{"pose":"wave","cue":"blue"},field)
-            self.assertNotEqual(line,line2)
-            self.assertNotIn("blue",select_question(r,2,{"cue":"blue"})[0])
-            self.assertEqual(select_question(r,3,{},'trio')[0],"hello_company")
-            self.assertEqual(prompt_for(r,["海边"],1,line)[1]["content"],line)
-        engine=Conversation()
-        signal=Signal("talk")
-        signal.question=GREETINGS["gull"]["peace"]
-        try:
-            with patch.object(engine.chat,"answer",return_value="咱们飞去崂山看海吧！") as answer:
-                result=engine.reply(BY_KEY["gull"],["我想飞去崂山"],1,signal)
-                self.assertEqual(answer.call_args.args[-1],signal.question)
-                self.assertEqual(result["index"],2)
-                self.assertNotIn("wave",result)
-        finally:engine.close()
-
-    def test_eleven_requests_have_no_guests_and_download_has_no_token(self):
-        import json
-        calls=[]
-        class Mock:
-            def open(self,req,timeout):
-                calls.append(req)
-                return io.BytesIO([b'{"data":{"task_id":"sample"}}',
-                    b'{"data":{"status":"completed","outputs":[{"url":"https://cdn.invalid/sample"}]}}',
-                    b'MP3'][len(calls)-1])
-        with patch("knock.eleven.urllib.request.build_opener",return_value=Mock()),patch("knock.eleven.time.sleep"):
-            self.assertEqual(synthesize("fake","wind","海风吹来啦"),b"MP3")
-        self.assertEqual(json.loads(calls[0].data),body("wind","海风吹来啦"))
-        self.assertEqual(json.loads(calls[0].data)["model"],"eleven_v4/text-to-speech")
-        self.assertNotIn("Authorization",calls[-1].headers)
+    def test_combined_worker_compiles_without_local_package_on_board(self):
+        compile(SOURCE, "stage", "exec")
+        self.assertNotIn("from .party import ACTION, HOLD, Booth, attendance", SOURCE)
+        self.assertIn("def privacy_masks(", SOURCE)
 
 
-@unittest.skipIf(test_browser.sync_playwright is None,"Requires Edge")
-class StreamBrowser(unittest.TestCase):
-    base=test_browser.BrowserTests
-    setUpClass=classmethod(base.setUpClass.__func__)
-    tearDownClass=classmethod(base.tearDownClass.__func__)
-    setUp,tearDown=base.setUp,base.tearDown
-    observe,phase,start=base.observe,base.phase,base.start
-    observe_selector,assert_untouched=base.observe_selector,base.assert_untouched
-    def test_visible_before_agreement_and_expires_without_shutter(self):
-        d=StreamDevice()
-        self.server.station=Station(d,"board")
-        self.start()
-        self.observe_selector("#mini.receiving:not([hidden])")
-        self.assertEqual(self.observe("document.getElementById('monitor').width"),640)
-        d.enter=True
-        self.phase("intro")
-        self.assertTrue(self.observe("!document.getElementById('mini').hidden"))
-        self.phase("invite",20000)
-        self.observe_selector("#mirror:not([hidden]) #viewfinder[width='1600']")
-        self.assertTrue(self.observe("document.getElementById('mini').hidden"))
-        self.phase("offer")
-        self.observe_selector("#checks>div:nth-child(3)")
-        self.assertTrue(self.observe("!document.getElementById('mirror').hidden"))
-        self.assertEqual(self.observe("getComputedStyle(document.getElementById('photoSave')).display"),"none")
-        d.admit=True
-        self.phase("pose")
-        d.admit=False
-        self.phase("offer")
-        d.break_view=True
-        self.observe_selector("#viewfinder[width='1']",3000)
-        d.break_view=False
-        self.observe_selector("#viewfinder[width='1600']",3000)
-        self.assertNotIn("postcard",[p[0] for p in self.observe("window.phases")])
-        self.assert_untouched()
-        self.page.keyboard.press("F1")
-        self.page.wait_for_timeout(300)
-        self.assertTrue(d.stopped)
-        self.assertTrue(self.observe("document.getElementById('mini').hidden"))
-        self.assertEqual(self.observe("document.getElementById('monitor').width"),1)
+class FeedbackTests(unittest.TestCase):
+    def test_level_captions_and_cancellation(self):
+        signal = Signal("talk")
+        turn = signal.turn = Mock(parts=[])
+        turn.feed.return_value = False
+        signal.report("speaking")
+        for value, expected in [(0, 0.), (2000, .5), (15000, 1.)]:
+            signal.audio(array.array("h", [value, -value]*512).tobytes())
+            self.assertAlmostEqual(signal.hints()["level"], expected)
+        signal.caption("<|zh|>" + "青岛！"*20)
+        self.assertEqual(signal.hints()["heard"], "青岛"*15)
+        signal.caption("我的手机号123456")
+        self.assertEqual(signal.hints()["heard"], "")
+        signal.report("thinking")
+        self.assertEqual(signal.hints()["level"], 0)
+        signal.set()
+        signal.caption("迟到的转写")
+        signal.audio(bytes(2048))
+        self.assertEqual(signal.hints(), {"marker": ""})
+        self.assertEqual(signal.heard, "")
+        self.assertEqual(turn.feed.call_count, 3)
+        for op in ("listen", "party", "booth", "gesture"):
+            signal = Signal(op)
+            signal.caption("不能显示")
+            self.assertNotIn("heard", signal.hints())
+            self.assertNotIn("level", signal.hints())
+
+    def test_live_caption_scoped_to_active_visit_never_in_status_or_visit(self):
+        arrived, release = threading.Event(), threading.Event()
+
+        def listen(op, stop):
+            stop.report("speaking")
+            stop.caption("你好青岛！")
+            arrived.set()
+            release.wait(1)
+            return {"event": "answered", "heard": ["你好青岛"]}
+
+        app = Station(Mock(ready=True, sense=listen))
+        key, sid = str(uuid.uuid4()), str(uuid.uuid4())
+        app.act("tap", key, sid)
+        with ThreadPoolExecutor(1) as worker:
+            pending = worker.submit(app.act, "talk", key, sid, round=0)
+            try:
+                self.assertTrue(arrived.wait(1))
+                self.assertEqual(app.feedback(key)["heard"], "你好青岛")
+                self.assertNotIn("heard", app.feedback(sid))
+                self.assertNotIn("你好青岛", str(app.status()))
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=2)["heard"], ["你好青岛"])
+        self.assertEqual(app.feedback(key), {"marker": ""})
+        self.assertNotIn("你好青岛", repr((app.sessions, app.visits)))
+
+
+class StreamBrowser:
+    """Lazy adapter for the separate live_screens tool; no Edge dependency for backend tests."""
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_browser import BrowserTests
+        cls.base = BrowserTests
+        cls.base.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.base.tearDownClass()
+
+    def __new__(cls, _scenario):
+        return cls.base()

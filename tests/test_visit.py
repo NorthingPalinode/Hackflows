@@ -1,19 +1,15 @@
-"""Privacy, time limits, speaker turns, and the shared 1–3 person geometry."""
-import base64
-import hashlib
-import json
+"""Script integrity, voice turns, privacy, and shared 1–3 person geometry."""
+import re
 from pathlib import Path
-import threading
-import time
 import unittest
-import uuid
-import wave
+from unittest.mock import Mock
 
-from knock.__main__ import Signal, Station
-from knock.dialogue import ASR, Conversation, SILERO, branch, clean, RATE
-from knock.lines import cast_reply
+from knock.__main__ import Signal
+from knock.dialogue import acknowledgement, answer_round, clean, in_context
+from knock.encounter import note_index
+from knock.numbers import extract_number
 from knock.party import Booth, attendance, hands_to_faces, split_party
-from knock.story import BY_KEY, RESIDENTS
+from knock.script import BRANCHES, PERSONAS, RING, SCRIPTS
 
 
 def faces(n):
@@ -141,229 +137,194 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(signal.hints(),{"marker":""})
 
 
+class ScriptTests(unittest.TestCase):
+    def test_all_lines_and_rehearsal_match_resident_tables_exactly(self):
+        root = Path(__file__).resolve().parents[1] / "design/residents"
+        for key, script in SCRIPTS.items():
+            with self.subTest(key=key):
+                doc = (root/f"{key}.md").read_text("utf8")
+                rows = [[c.strip() for c in row.strip("|").split("|")]
+                        for row in doc.splitlines() if row.startswith("| ")]
+                lines = {}
+                for row in rows:
+                    # Ignore the two-column branching rules that repeat an earlier ID.
+                    match = re.match(r"`([^`]+)`", row[0])
+                    if match and (len(row) == 2 or match[1].startswith("talk_")):
+                        lines.setdefault(match[1], row[-1])
+                self.assertEqual(script["lines"], lines)
+                self.assertEqual(script["prompt"], next(r[1] for r in rows if r[0] == "屏幕提示"))
+                self.assertEqual(PERSONAS[key], re.search(r"^> (.+)$", doc, re.M)[1])
+                examples = [r for r in rows if re.fullmatch("r[123]", r[0])]
+                self.assertEqual([[r["id"], r["demo"], r.get("demoReply", "—")]
+                                  for r in script["rounds"]], examples)
+                self.assertEqual(len(examples), 3)
+                for item in script["rounds"]:
+                    self.assertEqual(item["ask"], lines[item["id"]+".ask"])
+                    self.assertEqual(len(item["choices"]), 2)
+                self.assertEqual(len([name for name in lines if name.startswith("ack.")]), 6)
+                for other in set(RING) - {key}:
+                    self.assertIn("from."+other, lines)
+                    self.assertIn("refer."+other, lines)
+
+    def test_stamp_content_matches_guide_and_all_three_notes(self):
+        for key, icon in zip(RING, ("pavilion", "spiral", "peak", "mug")):
+            script = SCRIPTS[key]
+            stamp = script["stamp"]
+            doc = (Path(__file__).resolve().parents[1]/"design/residents"/f"{key}.md").read_text("utf8")
+            fields = dict(re.findall(r"^\| ([^|]+?) \| ([^|]+?) \|$", doc, re.M))
+            self.assertEqual(stamp["gift"], re.search(r"^## 5\. 纪念票：(.+)$", doc, re.M)[1])
+            self.assertEqual(stamp["icon"], icon)
+            self.assertEqual(stamp["ring"], script["place"] + " · " + fields["印章"])
+            self.assertEqual(stamp["where"], fields["去处"])
+            self.assertEqual(stamp["how"], fields["交通"])
+            for field in ("when", "tip", "walk"):
+                self.assertTrue(stamp[field])
+                self.assertIn(stamp[field], fields["小贴士"])
+            notes = next(v for k, v in fields.items() if k.startswith("寄语"))
+            self.assertEqual(stamp["notes"], [part.split("：")[1] for part in notes.split("／")])
+
+    def test_card_set_and_fields(self):
+        expected = {f"{key}-{n}" for key in RING for n in (1, 2, 3)} | {"wind-3h"}
+        cards = {cid: card for script in SCRIPTS.values() for cid, card in script["cards"].items()}
+        self.assertEqual(set(cards), expected)
+        for cid, card in cards.items():
+            with self.subTest(card=cid):
+                for field in ("kicker", "big", "unit", "title", "body", "source"):
+                    self.assertTrue(card[field].strip())
+                self.assertLessEqual(len(card["body"]), 60)
+                self.assertTrue(card["kicker"].endswith(cid.split("-")[1][0]+"/3"))
+                self.assertEqual(card["art"], f"/art/v7/cards/{cid}.webp")
+        self.assertIn("1906", cards["brewer-2"]["body"])
+        self.assertEqual(cards["taoist-3"]["big"], "1132.7")
+
+    def test_every_demo_takes_all_three_paths_without_calling_model(self):
+        for key, script in SCRIPTS.items():
+            chat = Mock()
+            paths = []
+            for i, item in enumerate(script["rounds"]):
+                result = answer_round(key, i, [item["demo"]], demo=True, chat=chat)
+                paths.append(result["path"])
+                self.assertIn(result["card"], script["cards"])
+                if result["path"] == "free":
+                    self.assertEqual(result["reply"], {"id": None, "text": item["demoReply"]})
+                    self.assertLessEqual(len(item["demoReply"]), 22)
+                else:
+                    self.assertIn(result["reply"]["id"], script["lines"])
+                for fact in result["facts"]:
+                    self.assertEqual(fact["text"], script["lines"][fact["id"]])
+            self.assertCountEqual(paths, ["branch", "free", "quiz"])
+            chat.answer.assert_not_called()
+
+
 class DialogueTests(unittest.TestCase):
-    def test_voice_files_match_script(self):
-        from tools.cast import lines, fingerprint, DEST
-        manifest=json.loads((DEST/"cast.json").read_text("utf8"))
-        self.assertEqual(manifest["model"],"eleven_v4")
-        self.assertEqual(set(manifest["lines"])|set(manifest["missing"]),{n for n,_,_ in lines()})
-        from knock.__main__ import SPOKEN, ASSETS
-        self.assertEqual(set(manifest["lines"]),set(SPOKEN))
-        self.assertTrue(all(r.key+"-invite" in SPOKEN for r in RESIDENTS))
-        self.assertTrue(all(path.parent==DEST for url,path in ASSETS.items() if url.endswith(".wav")))
-        self.assertEqual(len(set(voice for _,voice,_ in lines())),4)
-        for name,voice,text in lines():
-            clip=DEST/(name+".wav")
-            if name in manifest["missing"]:
-                self.assertNotIn("/voices/"+name+".wav",ASSETS)
-                continue
-            record=manifest["lines"][name]
-            self.assertEqual(record["script"],fingerprint(voice,text))
-            self.assertEqual(record["wave"],hashlib.sha256(clip.read_bytes()).hexdigest())
-            with wave.open(str(clip)) as audio:
-                self.assertLess(audio.getnframes()/audio.getframerate(),18)
-                self.assertGreater(audio.getnframes()/audio.getframerate(),.5)
-                self.assertEqual(len(audio.readframes(audio.getnframes())),audio.getnframes()*2)
+    def test_all_authored_keyword_branches_still_reachable(self):
+        for key, rounds in BRANCHES.items():
+            for i, rules in enumerate(rounds):
+                for name, pattern in rules.items():
+                    with self.subTest(key=key, name=name):
+                        result = answer_round(key, i, [pattern.split("|")[0]])
+                        self.assertEqual(result["reply"], {"id": name, "text": SCRIPTS[key]["lines"][name]})
 
-    def test_colour_lines_exist_and_the_cue_is_not_kept(self):
-        from knock.__main__ import ASSETS
-        from knock.lines import GREETINGS
-        from knock.__main__ import SPOKEN
-        for key,lines in GREETINGS.items():
-            for colour,text in lines.items():
-                name=key+"-hello_"+colour
-                self.assertEqual("/voices/"+name+".wav" in ASSETS,name in SPOKEN)
-                self.assertTrue(text)
-        class Arrival:
-            ready=True
-            def sense(self,action,stop):
-                return {"event":"group","count":1,"cue":"blue"}
-        session=Station(Arrival(),"board")
-        visit=str(uuid.uuid4())
-        key=session.act("tap",visit)["resident"]
-        greeting=session.act("party",visit)
-        self.assertEqual(greeting["line"],GREETINGS[key]["blue"])
-        self.assertEqual(greeting["field"],"hello_blue")
-        self.assertNotIn("hello_blue",str(session.status()["state"]))
-        self.assertNotIn("blue",vars(session.visits[visit]).values())
+    def test_silence_and_skip_always_go_straight_to_fixed_knowledge(self):
+        chat = Mock()
+        for key, script in SCRIPTS.items():
+            for i, item in enumerate(script["rounds"]):
+                for heard in ([], ["嗯嗯"], ["请跳过吧"], ["跳过"], ["我不想回答"]):
+                    result = answer_round(key, i, heard, chat=chat)
+                    self.assertEqual(result["path"], "silent")
+                    self.assertEqual(result["reply"], {"id": None, "text": ""})
+                    self.assertIsNone(result["verdict"])
+                    self.assertEqual(result["card"], item["card"])
+                    self.assertTrue(result["facts"])
+                    for fact in result["facts"]:
+                        self.assertEqual(fact["text"], script["lines"][fact["id"]])
+        chat.answer.assert_not_called()
 
-    def test_personal_style_and_no_answer(self):
-        samples={"taoist":"希望我明天能通过考试","brewer":"我想敬我的好队友",
-                 "gull":"我想带几个烤地瓜去野餐","wind":"我想去看海边的日出"}
-        engine=Conversation()
-        try:
-            for key,words in samples.items():
-                r=BY_KEY[key]
-                result=engine.reply(r,[words],1,Signal())
-                self.assertEqual(result["engine"],"cast")
-                self.assertTrue(result["field"].startswith("talk_"))
-                self.assertIn(result["field"],r.lines())
-                self.assertEqual(engine.reply(r,["跳过"],1,Signal())["event"],"timeout")
-                self.assertEqual(engine.reply(r,[],3,Signal())["event"],"timeout")
-                self.assertIsNone(cast_reply(r,["不要","换一个"]))
-            self.assertEqual(branch(BY_KEY["gull"],["面包","油条"]),2)
-        finally:
-            engine.close()
+    def test_gull_and_wind_text_riddles(self):
+        for key, text, verdict, name in (
+                ("gull", "琴岛", "right", "r2.right"), ("gull", "山是青色的", "near", "r2.near"),
+                ("gull", "猜不出", None, None), ("wind", "1919", "right", "r2.right"),
+                ("wind", "五四运动", "right", "r2.right"), ("wind", "夕阳", None, "r2.guess")):
+            result = answer_round(key, 1, [text])
+            self.assertEqual((result["path"], result["verdict"], result["reply"]["id"]), ("quiz", verdict, name))
+            self.assertEqual([f["id"] for f in result["facts"]], ["r2.fact", "r2.fact2"])
 
-    def test_specific_stories_are_not_overridden_by_keywords(self):
-        r=BY_KEY["brewer"]
-        self.assertIsNone(cast_reply(r,["我想把这杯敬给帮我修好相机的师傅"]))
-        self.assertEqual(cast_reply(r,["我想敬我的老师"]),"talk_teacher")
-        self.assertIsNone(cast_reply(BY_KEY["wind"],["我想去崂山还有五四广场"]))
-        self.assertEqual(branch(BY_KEY["gull"],["我不想吃面包"]),2)
-        engine=Conversation()
-        try:
-            for phrase in ["跳过","跳过吧","请跳过一下","我不想回答"]:
-                self.assertEqual(engine.reply(r,[phrase],1,Signal())["event"],"timeout")
-        finally:
-            engine.close()
+    def test_numeric_riddles_include_both_endpoints_and_no_guess(self):
+        for key, i, cases in (
+                ("brewer", 1, [("109岁", "low"), ("一百一十", "close"), ("一百二十年", "close"),
+                               ("１４０岁", "close"), ("141", "high"), ("猜不到", None)]),
+                ("taoist", 2, [("九百九十九", "low"), ("1000米", "close"), ("一千一百多", "close"),
+                               ("1132.7米", "close"), ("一千三", "close"), ("1300.1米", "high"),
+                               ("我第一次来", None)])):
+            for text, verdict in cases:
+                with self.subTest(text=text):
+                    result = answer_round(key, i, [text])
+                    self.assertEqual((result["path"], result["verdict"]), ("quiz", verdict))
+                    self.assertEqual(result["reply"]["id"], f"r{i+1}.{verdict}" if verdict else None)
+                    self.assertEqual([f["id"] for f in result["facts"]], [f"r{i+1}.fact", f"r{i+1}.fact2"])
 
-    def test_city_homophones_are_role_aware(self):
-        from knock.dialogue import in_context
-        brew=BY_KEY["brewer"]
-        self.assertEqual(in_context(brew,"我想尽那位貌雨修车的师傅"),"我想敬那位冒雨修车的师傅")
-        self.assertEqual(in_context(brew,"我想尽快回家"),"我想尽快回家")
-        self.assertEqual(in_context(BY_KEY["wind"],"从战桥到小屿山再去54广场"),"从栈桥到小鱼山再去五四广场")
-        self.assertEqual(in_context(BY_KEY["wind"],"我想去牢山"),"我想去崂山")
-        self.assertEqual(in_context(BY_KEY["taoist"],"我想要一座小屿山"),"我想要一座小屿山")
+    def test_number_context_and_corrections(self):
+        for text, question, expected in (
+                ("一千一百三十二点七米", "height", 1132.7), ("一千零二米", "height", 1002),
+                ("一百二", "age", 120), ("一二〇岁", "age", 120), ("两千米", "height", 2000),
+                ("1,100多米", "height", 1100), ("三十岁，猜一千米", "height", 1000),
+                ("1903年建的，大概120岁", "age", 120), ("试一试，八百米，不对一千一", "height", 1100),
+                ("我想一想，第一回", "age", None), ("坐3号线", "height", None)):
+            self.assertEqual(extract_number(text, question), expected, text)
 
-    def test_group_refusals_and_short_commands(self):
-        engine=Conversation()
-        try:
-            person=BY_KEY["gull"]
-            for phrase in ["不拍","别让我入镜","不想合照","拍照就算了","跳过合影","我不拍我的电话是123456"]:
-                answer=engine.reply(person,["一起去看海",phrase,"我带饼干"],3,Signal())
-                self.assertEqual(answer,{"event":"declined","noCamera":False},phrase)
-            for phrase in ["不想开摄像头","把相机关了","关闭镜头","镜头关掉"]:
-                answer=engine.reply(person,["不拍照",phrase],2,Signal())
-                self.assertEqual(answer,{"event":"declined","noCamera":True},phrase)
-            self.assertEqual(engine.reply(person,["不想带面包"],1,Signal())["field"],"talk_nothing")
-        finally:
-            engine.close()
+    def test_conditional_facts_and_alternative_card(self):
+        for key, i, words, reply, facts, card in (
+                ("gull", 0, "油条", "talk_food", [], "gull-1"),
+                ("gull", 0, "我不想带油条", "talk_nothing", ["r1.fact"], "gull-1"),
+                ("taoist", 0, "会不会发财", None, ["r1.fact", "r1.fact2"], "taoist-1"),
+                ("taoist", 1, "学过", "r2.yes", ["r2.moral"], "taoist-2"),
+                ("taoist", 1, "没听过", "r2.no", ["r2.fact", "r2.fact2", "r2.moral"], "taoist-2"),
+                ("wind", 2, "海边", "r3.sea", ["r3.fact.sea"], "wind-3"),
+                ("wind", 2, "红瓦", "r3.house", ["r3.fact.house"], "wind-3h"),
+                ("wind", 2, "都想看", None, ["r3.fact.sea", "r3.fact.house"], "wind-3")):
+            result = answer_round(key, i, [words])
+            self.assertEqual((result["reply"]["id"], result["card"]), (reply, card))
+            self.assertEqual([f["id"] for f in result["facts"]], facts)
 
-    def test_warming_model_does_not_hold_up_the_visitor(self):
-        from knock.local_chat import LocalChat
-        model=LocalChat()
-        acquired=threading.Event()
-        release=threading.Event()
-        def loading():
-            with model.lock:
-                acquired.set()
-                release.wait(3)
-        worker=threading.Thread(target=loading)
-        worker.start()
-        try:
-            self.assertTrue(acquired.wait(2))
-            start=time.monotonic()
-            self.assertEqual(model.answer(BY_KEY["gull"],["带一小包松子"],1),"")
-            self.assertLess(time.monotonic()-start,.5)
-        finally:
-            release.set()
-            worker.join(2)
-            model.close()
+    def test_group_safety_and_refusals_take_priority(self):
+        chat = Mock()
+        for key in RING:
+            for i in range(3):
+                for phrase in ("不拍", "别让我入镜", "不想合照", "拍照就算了", "跳过合影", "不拍照我的手机是123456"):
+                    self.assertEqual(answer_round(key, i, ["跳过", phrase], chat=chat),
+                                     {"event": "declined", "noCamera": False})
+                for phrase in ("关掉摄像头", "不想开摄像头", "把相机关了", "关闭镜头", "镜头关掉"):
+                    self.assertEqual(answer_round(key, i, ["不拍照", phrase], chat=chat),
+                                     {"event": "declined", "noCamera": True})
+        for i in range(3):
+            result = answer_round("brewer", i, ["我敬朋友", "我未成年"], chat=chat)
+            self.assertEqual(result["reply"]["id"], "talk_alcohol")
+        chat.answer.assert_not_called()
 
-    def test_dialogue_keeps_distinct_answers_and_has_no_sample_guests(self):
-        from knock.local_chat import shared_line,prompt_for
-        for key,topics in (("brewer",("老师","队友","自己")),("wind",("看日出","小鱼山","奥帆中心")),
-                           ("gull",("苹果","面包")),("taoist",("健康","旅游","上岸"))):
-            answer=shared_line(key,topics)
-            for topic in topics:
-                self.assertIn(topic,answer)
-        self.assertEqual(shared_line("taoist",["想找个工作","不想去旅游"]),"")
-        self.assertEqual(shared_line("gull",["苹果","去打网球"]),"")
-        prompt=prompt_for(BY_KEY["gull"],["今天去看海"],1)
-        self.assertEqual([m["content"] for m in prompt if m["role"]=="user"],["今天去看海"])
-        self.assertNotIn("草莓",str(prompt))
+    def test_different_answers_use_group_line(self):
+        for key in RING:
+            result = answer_round(key, 2 if key == "brewer" else 0, ["苹果", "空手"])
+            self.assertEqual(result["reply"]["id"], "talk_group")
 
-    def test_no_return_of_personal_data(self):
-        for text in ["我的手机号是12345678901","我的密码是五次","嗯嗯","我家住址和身份证",""]:
-            self.assertEqual(clean(text),"")
-        self.assertEqual(clean("<|zh|>我想去大海。"),"我想去大海")
+    def test_clean_and_homophones_preserve_only_public_words(self):
+        for word in ("我的手机号是123456", "１２３４５６", "密码是五次", "一二三四五六", "嗯嗯", ""):
+            self.assertEqual(clean(word), "")
+        self.assertEqual(clean("<|zh|>我猜，１１３２.７米！"), "我猜1132点7米")
+        self.assertEqual(in_context("brewer", "我想尽那位貌雨修车的师傅"), "我想敬那位冒雨修车的师傅")
+        self.assertEqual(in_context("wind", "战桥小屿山54广场"), "栈桥小鱼山五四广场")
+        self.assertEqual(in_context("taoist", "一座小屿山"), "一座小屿山")
 
-    def test_declining_preview_blocks_camera_even_on_retry(self):
-        class Refusal:
-            ready=True
-            def sense(self,action,stop):
-                if action!="talk":
-                    raise AssertionError("Unexpected camera use")
-                return {"event":"declined","noCamera":True}
-        key=str(uuid.uuid4())
-        station=Station(Refusal(),"board")
-        station.act("tap",key)
-        self.assertTrue(station.act("talk",key)["noCamera"])
-        for op in ("booth","gesture","party"):
-            self.assertEqual(station.act(op,key)["event"],"consent_required")
-        self.assertEqual(station.act("skip",key)["event"],"ticket")
-        engine=Conversation()
-        try:
-            self.assertEqual(engine.reply(RESIDENTS[0],["不用拍照"],1,Signal()),{"event":"declined","noCamera":False})
-            self.assertTrue(engine.reply(RESIDENTS[0],["关掉摄像头"],1,Signal())["noCamera"])
-        finally:engine.close()
-
-    def test_image_stream_restricted_to_its_visit(self):
-        arrived=threading.Event()
-        class Sensor:
-            ready=True
-            def sense(self,action,stop):
-                if action=="booth":
-                    stop.pose({"marker":"live","checks":[100],"jpeg":"/9j/placeholder"})
-                    arrived.set()
-                    stop.wait(1.8)
-                return {"event":"timeout"}
-        station=Station(Sensor(),"board")
-        visit=str(uuid.uuid4())
-        station.act("tap",visit)
-        station.act("choose",visit,index=2)
-        task=threading.Thread(target=station.act,args=("booth",visit))
-        task.start()
-        self.assertTrue(arrived.wait(1))
-        self.assertIn("jpeg",station.feedback(visit))
-        self.assertNotIn("jpeg",station.feedback(str(uuid.uuid4())))
-        self.assertNotIn("placeholder",json.dumps(station.status()))
-        station.act("cancel",visit)
-        task.join(2)
-        self.assertNotIn("jpeg",station.feedback(visit))
-        self.assertNotIn("placeholder",repr(vars(station.visits[visit])))
-
-
-@unittest.skipUnless((ASR/"model.int8.onnx").is_file() and SILERO.is_file(),"Optional speech models")
-class AudioTests(unittest.TestCase):
-    def test_new_replies_are_local_captions_only(self):
-        engine=Conversation()
-        try:
-            for resident in RESIDENTS:
-                signal=Signal("talk")
-                result=engine.reply(resident,[{"wind":"栈桥","brewer":"老师","taoist":"好梦","gull":"苹果"}[resident.key],
-                    {"wind":"崂山","brewer":"队友","taoist":"健康","gull":"西瓜"}[resident.key]],2,signal)
-                self.assertEqual(result["engine"],"local")
-                self.assertTrue(result["line"])
-                self.assertNotIn("wave",result)
-                self.assertNotIn("field",result)
-        finally:
-            engine.close()
-
-    def test_real_vad_late_speaker_group_and_silence(self):
-        import numpy as np
-        engine=Conversation()
-        def clip(name):
-            p=Path(__file__).resolve().parents[1]/"web/voices"/(name+".wav")
-            with wave.open(str(p)) as w:
-                x=np.frombuffer(w.readframes(w.getnframes()),"<i2")
-                return np.interp(np.arange(0,len(x),w.getframerate()/RATE),np.arange(len(x)),x).astype("<i2").tobytes()
-        def hear(n,pcm):
-            v=engine.listen(n)
-            signal=Signal("talk")
-            for i in range(0,len(pcm),2048):
-                if v.feed(pcm[i:i+2048],signal.report):break
-            return v.finish(signal)
-        try:
-            silence=bytes(24*RATE*2)
-            self.assertEqual(hear(1,silence),[])
-            words=hear(1,bytes(21*RATE*2)+clip("taoist-trio")+silence)
-            self.assertTrue(words)
-            self.assertIn("心愿",words[0])
-            words=hear(3,bytes(RATE)+bytes(36000).join(clip(n) for n in
-                ("brewer-reply0","wind-reply0","gull-reply0"))+silence)
-            self.assertEqual(len(words),3)
-        finally:
-            engine.close()
+    def test_pool_by_emotion_and_note_by_answer(self):
+        for key in RING:
+            for text, mood in (("开心", "happy"), ("为什么", "question"), ("累了", "sad"),
+                               ("听不懂", "unclear"), ("豆沙包", "other")):
+                reply = acknowledgement(key, text)
+                self.assertTrue(reply["id"].startswith(f"ack.{mood}."))
+                self.assertEqual(reply["text"], SCRIPTS[key]["lines"][reply["id"]])
+        for key, candidates in {
+                "gull": [("talk_fruit", ""), ("talk_nothing", ""), (None, "")],
+                "wind": [("r3.sea", ""), ("r3.house", ""), (None, "")],
+                "taoist": [("talk_work", ""), ("talk_joy", ""), ("talk_love", "")],
+                "brewer": [(None, "敬自己"), (None, "朋友"), ("talk_love", "女朋友")],
+        }.items():
+            self.assertEqual([note_index(key, *c) for c in candidates], [0, 1, 2])
