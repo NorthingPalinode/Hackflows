@@ -142,7 +142,7 @@ class ScriptTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / "design/residents"
         for key, script in SCRIPTS.items():
             with self.subTest(key=key):
-                doc = (root/f"{key}.md").read_text("utf8")
+                doc = (root/f"{key}.md").read_text("utf8").split("\n## 传话")[0]
                 rows = [[c.strip() for c in row.strip("|").split("|")]
                         for row in doc.splitlines() if row.startswith("| ")]
                 lines = {}
@@ -177,11 +177,98 @@ class ScriptTests(unittest.TestCase):
             self.assertEqual(stamp["ring"], script["place"] + " · " + fields["印章"])
             self.assertEqual(stamp["where"], fields["去处"])
             self.assertEqual(stamp["how"], fields["交通"])
-            for field in ("when", "tip", "walk"):
+            for field, row in (("when", "什么时候"), ("tip", "小贴士"), ("walk", "顺路走走")):
                 self.assertTrue(stamp[field])
-                self.assertIn(stamp[field], fields["小贴士"])
+                self.assertEqual(stamp[field], fields[row])
             notes = next(v for k, v in fields.items() if k.startswith("寄语"))
             self.assertEqual(stamp["notes"], [part.split("：")[1] for part in notes.split("／")])
+
+    def test_ticket_names_real_places_and_says_when(self):
+        for key, script in SCRIPTS.items():
+            printed = [script["place"], script["stamp"]["ring"], script["stamp"]["where"]] + \
+                      [script["stamp"][f] for f in ("when", "tip", "walk")] + script["stamp"]["notes"]
+            with self.subTest(key=key):
+                # The sunning rock is the taoist's own home, never a ticket address.
+                self.assertFalse([t for t in printed if "晒阳石" in t])
+        self.assertEqual(SCRIPTS["taoist"]["place"], "崂山风景区 · 太清 / 巨峰")
+        self.assertIn("晒阳石", (Path(__file__).resolve().parents[1]/"design/residents/taoist.md").read_text("utf8"))
+        self.assertEqual(SCRIPTS["gull"]["stamp"]["when"], "10 月中下旬先头部队到，11 月下旬到次年 3 月最多")
+        self.assertIn("西海岸新区金沙滩啤酒城", SCRIPTS["brewer"]["stamp"]["when"])
+        self.assertTrue(SCRIPTS["brewer"]["stamp"]["ring"].endswith("碰杯"))
+
+    def test_written_text_uses_numerals_curly_quotes_and_no_toasting(self):
+        texts = []
+        for script in SCRIPTS.values():
+            texts += list(script["lines"].values()) + script["stamp"]["notes"]
+            texts += [script["stamp"][f] for f in ("ring", "where", "how", "when", "tip", "walk")]
+            texts += [v for card in script["cards"].values() for k, v in card.items() if k != "art"]
+            texts += list(script["relay"]["phrases"].values()) + script["relay"]["reactions"]
+        for text in texts:
+            with self.subTest(text=text):
+                self.assertNotIn('"', text)
+                self.assertNotIn("'", text)
+                self.assertEqual(text.count("“"), text.count("”"))
+                # Years and measured amounts are written as digits now that nothing is spoken.
+                self.assertIsNone(re.search("[零〇一二三四五六七八九十百千两]{2,}多?[年米吨岁只]", text))
+                self.assertIsNone(re.search("干杯|干了|开瓶|哈啤酒", text))
+
+    def test_card_copy_and_sources(self):
+        cards = {cid: card for script in SCRIPTS.values() for cid, card in script["cards"].items()}
+        self.assertEqual(cards["gull-2"]["big"], "小青岛")
+        self.assertIn("原名“青岛”", cards["gull-2"]["unit"] + cards["gull-2"]["title"])
+        self.assertIn("德英商人", cards["brewer-2"]["body"])
+        self.assertLessEqual(cards["brewer-2"]["body"].count("建厂") + cards["brewer-2"]["body"].count("创办"), 1)
+        self.assertIn("园林部门", cards["gull-3"]["body"])
+        for cid, card in cards.items():
+            with self.subTest(card=cid):
+                self.assertNotIn(card["source"], ("北京奥运会帆船赛", "青岛方言", "五四广场站 · 维基百科"))
+        # A spoken fact is a hook: the card's body is never read out word for word.
+        for key, script in SCRIPTS.items():
+            for name, text in script["lines"].items():
+                if ".fact" in name:
+                    for card in script["cards"].values():
+                        self.assertNotIn(text.rstrip("。！"), card["body"])
+
+    def test_relay_tables_match_guide_and_compose_safely(self):
+        from knock.encounter import relay_text
+        root = Path(__file__).resolve().parents[1] / "design/residents"
+        for key, script in SCRIPTS.items():
+            with self.subTest(key=key):
+                doc = (root/f"{key}.md").read_text("utf8").split("\n## 传话")[1]
+                parts = re.split(r"\n### ", doc)
+                table = lambda text: [[c.strip() for c in row.strip().strip("|").split("|")]
+                                      for row in text.splitlines() if row.startswith("| ")][2:]
+                phrases = {r[0].strip("`"): r[1] for r in table(parts[1])}
+                names = {r[0].strip("`"): r[1] for r in table(parts[2])}
+                reactions = [r[0] for r in table(parts[3])]
+                relay = script["relay"]
+                self.assertEqual(relay["phrases"], phrases)
+                self.assertEqual(relay["names"], names)
+                self.assertEqual(relay["reactions"], reactions)
+                self.assertEqual(set(names), set(RING) - {key})
+                self.assertIn(len(reactions), (2, 3))
+                for tag in phrases:
+                    # Only authored branch replies can be retold, never free talk.
+                    self.assertIn(tag, script["lines"])
+                    self.assertNotIn(tag, ("talk_alcohol",))
+                for template in reactions:
+                    self.assertEqual(set(re.findall(r"\{(\w+)\}", template)), {"name", "you", "phrase"})
+        for source in RING:
+            for tag in SCRIPTS[source]["relay"]["phrases"]:
+                for resident in set(RING) - {source}:
+                    for party in (0, 1, 2, 3):
+                        for seed in range(3):
+                            text = relay_text(source, tag, resident, party, seed)
+                            self.assertLessEqual(len(text), 44, text)
+                            self.assertNotIn("{", text)
+                            self.assertIn("你们" if party in (2, 3) else "你", text)
+                            if party not in (2, 3):
+                                self.assertNotIn("你们", text)
+        self.assertIsNone(relay_text("gull", "talk_alcohol", "wind", 1, 0))
+        self.assertIsNone(relay_text("gull", None, "wind", 1, 0))
+        self.assertIsNone(relay_text("gull", "talk_seafood", "gull", 1, 0))
+        self.assertEqual(relay_text("gull", "talk_seafood", "brewer", 2, 0),
+                         "阿白说，你们想带海鲜去野餐？那正好配一杯麦芽汽水！")
 
     def test_card_set_and_fields(self):
         expected = {f"{key}-{n}" for key in RING for n in (1, 2, 3)} | {"wind-3h"}
@@ -316,6 +403,14 @@ class DialogueTests(unittest.TestCase):
             result = answer_round("brewer", i, ["我敬朋友", "我未成年"], chat=chat)
             self.assertEqual(result["reply"]["id"], "talk_alcohol")
         chat.answer.assert_not_called()
+
+    def test_toast_to_friends_has_its_own_line(self):
+        for words in ("敬我的好朋友", "我想敬闺蜜", "敬我兄弟", "敬室友"):
+            result = answer_round("brewer", 2, [words])
+            self.assertEqual(result["reply"]["id"], "talk_friend", words)
+            self.assertEqual(note_index("brewer", "talk_friend", words), 1)
+        for words, name in (("敬我女朋友", "talk_love"), ("敬男朋友", "talk_love"), ("我未成年，敬朋友", "talk_alcohol")):
+            self.assertEqual(answer_round("brewer", 2, [words])["reply"]["id"], name, words)
 
     def test_different_answers_use_group_line(self):
         for key in RING:

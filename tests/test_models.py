@@ -113,6 +113,66 @@ for module in ('knock.eleven', 'knock.story', 'knock.lines', 'tools.voices', 'to
             self.assertTrue(complete.wait(1))
         worker.join(1)
 
+    def test_watchdog_restarts_a_crashed_or_hung_model_with_backoff(self):
+        class Process:
+            def __init__(self):
+                self.code = None
+            def poll(self):
+                return self.code
+            def terminate(self):
+                if self.code is None:
+                    self.code = -1
+            kill = terminate
+            def wait(self, timeout=None):
+                return self.code
+
+        model = LocalChat()
+        self.addCleanup(model.close)
+        model.WATCH_SECONDS, model.BACKOFF = .02, (.05, .25)
+        launches, healthy = [], threading.Event()
+        healthy.set()
+
+        def launch(exe, weights, accelerator):
+            launches.append(time.monotonic())
+            if len(launches) == 2:
+                raise OSError("first restart fails")
+            model.proc = Process()
+            model.backend, model.loaded = "cpu-2b", True
+
+        def wait_for(condition):
+            end = time.monotonic() + 3
+            while not condition() and time.monotonic() < end:
+                time.sleep(.01)
+            self.assertTrue(condition())
+
+        present = Mock(is_file=Mock(return_value=True))
+        with patch("knock.local_chat.EXE", present), patch("knock.local_chat.WEIGHTS", present), \
+                patch("knock.local_chat.graphics_option", return_value=None), \
+                patch.object(model, "_launch", side_effect=launch), \
+                patch.object(model, "healthy", side_effect=lambda: model.proc.poll() is None and healthy.is_set()):
+            model.start()
+            model.watch()
+            model.watch()  # one watchdog only
+            crashed = time.monotonic()
+            model.proc.code = 1
+            started = time.monotonic()
+            self.assertEqual(model.answer("wind", ["花园"], "去哪？"), "")
+            self.assertLess(time.monotonic() - started, .05)
+            wait_for(lambda: model.restarts == 1 and model.loaded)
+            self.assertEqual(len(launches), 3)
+            self.assertGreaterEqual(launches[1] - crashed, .05)
+            self.assertGreaterEqual(launches[2] - launches[1], .25)  # the pause grows after a failure
+            self.assertEqual(model.backend, "cpu-2b")
+            # A live but unresponsive server is replaced after repeated failed checks.
+            hung = model.proc
+            healthy.clear()
+            wait_for(lambda: hung.code is not None)
+            healthy.set()
+            wait_for(lambda: model.restarts == 2 and model.loaded)
+        model.close()
+        self.assertFalse(model.watcher.is_alive())
+        self.assertEqual(model.backend, "off")
+
     def test_missing_speech_files_do_not_try_to_start_a_model(self):
         engine = Conversation()
         self.addCleanup(engine.close)
@@ -181,8 +241,11 @@ class DesktopTests(unittest.TestCase):
             viewer = app.viewer
             try:
                 result = app.act("party", key, sid)
-                self.assertEqual(result["opening"]["id"], "hello")
-                self.assertIn("jpeg", app.view(key))
+                self.assertEqual(result["opening"]["id"], "hello")  # one greeting per visit
+                end = time.monotonic() + 3
+                while "jpeg" not in (frame := app.view(key)) and time.monotonic() < end:
+                    time.sleep(.02)
+                self.assertIn("jpeg", frame)
                 self.assertEqual(app.act("talk", key, sid, round=2, choice=0)["path"], "branch")
             finally:
                 app.act("reset", key, sid)

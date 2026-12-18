@@ -88,15 +88,57 @@ class PreviewTests(unittest.TestCase):
         other = str(uuid.uuid4())
         self.assertTrue(self.app.view(other)["closed"])
         with self.assertRaises(Busy):
-            self.app.act("view", other, self.sid)
+            self.app.act("view", other, str(uuid.uuid4()))  # another group's page
         self.act("tap")
         self.device.decline = True
-        self.assertEqual(self.act("talk", round=1), {"event": "declined", "noCamera": True})
+        flags = {"noCamera": True, "noPhoto": True}
+        self.assertEqual(self.act("talk", round=1), {"event": "declined", **flags, "session": flags})
         self.assertTrue(self.app.view(self.key)["closed"])
         self.assertEqual(self.act("view")["event"], "unavailable")
         self.assertNotIn("jpeg", str(self.app.status()))
-        for op in ("party", "gesture", "booth"):
+        for op in ("gesture", "booth"):
             self.assertEqual(self.act(op)["event"], "consent_required")
+        self.assertEqual(self.act("party")["count"], 0)
+        self.act("stamp")
+        # The next resident of this group never turns the camera back on.
+        following = str(uuid.uuid4())
+        self.assertEqual(self.app.act("view", following, self.sid)["event"], "unavailable")
+        self.device.enter = True
+        self.assertEqual(self.app.act("tap", following, self.sid)["session"], flags)
+        self.assertIsNone(self.app.viewer and self.app.viewer.alive() or None)
+
+    def test_dropped_preview_falls_back_to_board_capture(self):
+        self.device.sense = Mock(return_value={"event": "answered", "heard": ["随便"]})
+        self.act("view")
+        self.act("tap")
+        viewer = self.app.viewer
+        viewer.touched -= 10  # the page stopped polling the preview
+        result = self.act("talk", round=0)
+        self.assertEqual(result["event"], "answered")
+        self.assertEqual(self.device.sense.call_args[0][0], "talk")
+        self.assertIsNone(self.app.viewer)
+        self.assertFalse(viewer.worker.is_alive())
+        self.assertEqual(self.act("view"), {"event": "view"})
+        self.assertIsNot(self.app.viewer, viewer)
+
+    def test_door_preview_replaces_previous_visit_without_busy(self):
+        self.act("view")
+        self.act("tap")
+        self.act("talk", round=0, choice=2)
+        old = self.app.viewer
+        # A cancelled sensor of the previous visit may still be winding down.
+        lingering = Signal("gesture")
+        lingering.set()
+        self.app.active[self.key] = lingering
+        door = str(uuid.uuid4())
+        self.assertEqual(self.app.act("outside", door, self.sid), {"event": "outside"})
+        self.assertEqual(self.app.act("view", door, self.sid), {"event": "view"})
+        self.assertTrue(old.closed)
+        self.assertEqual(self.app.viewer.key, door)
+        self.device.enter = True
+        self.assertEqual(self.app.act("listen", door, self.sid)["event"], "open")
+        self.app.active.pop(self.key)
+        self.key = door
 
     def test_preview_knock_greeting_talk_and_gesture(self):
         self.act("view")

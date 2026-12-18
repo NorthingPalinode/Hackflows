@@ -108,7 +108,7 @@ class Preview:
         try:
             if isinstance(self.device,BoardLink):
                 board=self.device.device
-                if not board or not board.lock.acquire(timeout=3):
+                if not board or not board.lock.acquire(timeout=6):  # a cancelled sensor may still be closing
                     raise Busy
                 try:
                     self._usb(board)

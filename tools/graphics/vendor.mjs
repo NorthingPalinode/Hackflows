@@ -16,7 +16,8 @@ await build({
         HemisphereLight, DirectionalLight, PointLight, TorusGeometry, CanvasTexture,
         SRGBColorSpace, DoubleSide, AdditiveBlending, Euler, Quaternion, MathUtils,
         BufferAttribute, BufferGeometry, Sprite, SpriteMaterial, BoxGeometry, CatmullRomCurve3,
-        NormalBlending, Clock, NoToneMapping } from 'three';
+        NormalBlending, Clock, NoToneMapping, Raycaster, Matrix4, MultiplyBlending, ShaderMaterial, LinearFilter } from 'three';
+      export { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
       export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       export { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
     `,

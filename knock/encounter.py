@@ -93,29 +93,61 @@ def note_index(key, reply, heard):
     elif key == "brewer":
         if re.search("自己|我本人", heard):
             return 0
-        if reply == "talk_team" or (reply != "talk_love" and re.search("朋友|伙伴|好友", heard)):
+        if reply in ("talk_team", "talk_friend") or (reply != "talk_love" and re.search("朋友|伙伴|好友", heard)):
             return 1
     return 2
+
+
+def relay_text(source, tag, resident, party, seed):
+    """Compose one authored “传话” sentence from branch tags only, or None."""
+    if not source or source == resident or source not in SCRIPTS or resident not in SCRIPTS:
+        return None
+    phrase = SCRIPTS[source]["relay"]["phrases"].get(tag)
+    own = SCRIPTS[resident]["relay"]
+    if not phrase or source not in own["names"]:
+        return None
+    # A visit always gets the same reaction, so retries are byte-for-byte stable.
+    template = own["reactions"][seed % len(own["reactions"])]
+    you = "你们" if party in (2, 3) else "你"
+    return template.format(name=own["names"][source], you=you, phrase=phrase)
 
 
 @dataclass
 class Visit:
     session: str
+    key: str = ""
     resident: str | None = None
     previous: str | None = None
     entry: str | None = None
+    # A resident counts as met only once the visit really starts (party, talk,
+    # gesture, booth or stamp). An opened door that nobody saw is not a visit.
+    seen: bool = False
     party: int = 0
     photo_done: bool = False
-    camera_declined: bool = False
     dialogue: str | None = None
     motion: str | None = None
     note: int = 2
     receipt: dict | None = None
+    # Branch tag (never words) that the next resident may retell.
+    relay_tag: str | None = None
+    # Snapshot at the door: the referrer's tag; the composed line after party.
+    relay_source: dict | None = None
+    relay: dict | None = None
+    greeting: dict | None = None
+
+    def seed(self):
+        digits = self.key.replace("-", "")
+        return int(digits, 16) if digits and all(c in "0123456789abcdef" for c in digits) else 0
 
     def opening(self, count):
-        self.party = count if type(count) is int and count in (1, 2, 3) else 0
-        name = "from." + self.previous if self.previous else {2: "pair", 3: "trio"}.get(self.party, "hello")
-        return dict(event="group", count=self.party, opening=line(self.resident, name))
+        if self.greeting is None:
+            self.party = count if type(count) is int and count in (1, 2, 3) else 0
+            name = "from." + self.previous if self.previous else {2: "pair", 3: "trio"}.get(self.party, "hello")
+            source = self.relay_source or {}
+            text = relay_text(source.get("from"), source.get("tag"), self.resident, self.party, self.seed())
+            self.relay = {"text": text} if text else None
+            self.greeting = dict(event="group", count=self.party, opening=line(self.resident, name), relay=self.relay)
+        return dict(self.greeting)
 
 
 @dataclass
@@ -125,6 +157,19 @@ class Session:
     stamps: dict[str, dict] = field(default_factory=dict)
     touched: float = field(default_factory=time.monotonic)
     outside: bool = False
+    # Privacy choices belong to the whole group, not one resident.
+    no_camera: bool = False
+    no_photo: bool = False
+    # {"from": resident, "tag": branch id}. Never a transcript.
+    relay: dict | None = None
+
+    def flags(self):
+        return {"noCamera": self.no_camera, "noPhoto": self.no_photo}
+
+    def decline(self, camera):
+        # Turning the camera off also rules out the photo.
+        self.no_camera |= bool(camera)
+        self.no_photo = True
 
     def return_outside(self, now):
         if not self.outside and self.met:
@@ -137,6 +182,16 @@ class Session:
         i = RING.index(self.met[-1]) + 1
         return next((k for k in RING[i:] + RING[:i] if k not in self.met), None)
 
+    def complete(self):
+        return len(self.met) >= len(RING)
+
+    def commit(self, visit):
+        if not visit.seen:
+            visit.seen = True
+            if visit.resident not in self.met:
+                self.met.append(visit.resident)
+        self.outside = False
+
     def open(self, visit, source, requested, now=None):
         if not visit.entry:
             resident = requested if requested and requested not in self.met else self.next_resident()
@@ -145,13 +200,19 @@ class Session:
             visit.entry = source
             visit.resident = resident
             visit.previous = self.met[-1] if self.met else None
-            self.met.append(resident)
-            self.outside = False
+            if self.relay and self.relay.get("from") == visit.previous:
+                visit.relay_source = dict(self.relay)
+            self.outside = False  # a door opened: stop the outside countdown
             self.touched = time.monotonic() if now is None else now
         return {"event": "open", "resident": visit.resident, "from": visit.previous,
-                "entry": visit.entry, "first": visit.previous is None}
+                "entry": visit.entry, "first": visit.previous is None, "session": self.flags()}
+
+    def opening(self, visit, count):
+        self.commit(visit)
+        return dict(visit.opening(count), session=self.flags())
 
     def collect(self, visit, result):
+        self.commit(visit)
         card = result["card"]
         if card in ("wind-3", "wind-3h"):
             other = "wind-3" if card == "wind-3h" else "wind-3h"
@@ -160,11 +221,17 @@ class Session:
         if card not in self.cards:
             self.cards.append(card)
         visit.dialogue = result["path"]
+        tag = result["reply"]["id"]
+        if tag in SCRIPTS[visit.resident]["relay"]["phrases"] and (
+                visit.relay_tag is None or tag.startswith("talk_")):
+            visit.relay_tag = tag
+            self.relay = {"from": visit.resident, "tag": tag}
         if result["round"] == (2 if visit.resident in ("wind", "brewer") else 0):
             visit.note = note_index(visit.resident, result["reply"]["id"], "".join(result["heard"]))
 
     def stamp(self, visit):
         if visit.receipt is None:
+            self.commit(visit)
             key = visit.resident
             response = "demo" if visit.entry == "demo" else "hand" if visit.motion == "recognized" else "skip"
             stamp = dict(resident=key, code="QD-" + secrets.token_hex(3).upper(), date=date.today().isoformat(),
@@ -173,4 +240,5 @@ class Session:
             following = self.next_resident()
             visit.receipt = dict(event="stamp", stamp=stamp, session=dict(met=self.met.copy(), cards=self.cards.copy()),
                                  next=following, finale=following is None)
-        return visit.receipt
+        # Flags may change after the stamp (a later decline is still honoured).
+        return dict(visit.receipt, session=dict(visit.receipt["session"], **self.flags()))

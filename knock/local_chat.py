@@ -86,6 +86,14 @@ def parent_job(proc):
 
 
 class LocalChat:
+    # Watchdog: look every few seconds; a crashed or hung server is restarted
+    # in the background with growing pauses. Turns never wait for it: until
+    # the model is back, answer() returns "" and the authored pool replies.
+    WATCH_SECONDS = 5
+    HEALTH_TIMEOUT = 2
+    HEALTH_FAILURES = 3
+    BACKOFF = (2, 5, 15, 30, 60)
+
     def __init__(self):
         self.proc = None
         self.lock = threading.RLock()
@@ -94,6 +102,9 @@ class LocalChat:
         self.key = secrets.token_urlsafe(24)
         self.loaded = False
         self.backend = "off"
+        self.restarts = 0
+        self.closed = threading.Event()
+        self.watcher = None
         atexit.register(self.close)
 
     def _request(self, path, obj=None, timeout=10):
@@ -111,9 +122,11 @@ class LocalChat:
 
     def start(self):
         with self.lock:
+            if self.closed.is_set():
+                raise RuntimeError("Local model closed")
             if self.loaded and self.proc and self.proc.poll() is None:
                 return
-            self.close()
+            self._stop_process()
             if not (EXE.is_file() and WEIGHTS.is_file()):
                 raise FileNotFoundError("Local language model")
             accelerated = graphics_option()
@@ -122,7 +135,7 @@ class LocalChat:
                     self._launch(*accelerated)
                     return
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-                    self.close()
+                    self._stop_process()
                     print("Local conversation using CPU", flush=True)
             self._launch(EXE, WEIGHTS, [])
 
@@ -151,7 +164,7 @@ class LocalChat:
                 pass
             time.sleep(.16)
         else:
-            self.close()
+            self._stop_process()
             raise OSError("Local model startup did not finish")
         if accelerator:
             # Compile GPU kernels before a guest speaks. No camera or audio input.
@@ -162,10 +175,69 @@ class LocalChat:
         self.backend = ("vulkan-" if accelerator else "cpu-")+("4b" if weights==LARGE_WEIGHTS else "2b")
         self.loaded = True
 
+    def watch(self):
+        """Start the watchdog once the first start() has succeeded."""
+        with self.lock:
+            if self.closed.is_set() or (self.watcher and self.watcher.is_alive()):
+                return
+            self.watcher = threading.Thread(target=self._watch, name="local-model-watchdog", daemon=True)
+            self.watcher.start()
+
+    def healthy(self):
+        proc = self.proc
+        if not proc or proc.poll() is not None:
+            return False
+        try:
+            return self._request("/health", timeout=self.HEALTH_TIMEOUT).get("status") == "ok"
+        except (OSError, ValueError):
+            return False
+
+    def _watch(self):
+        failures = attempt = 0
+        while not self.closed.wait(self.WATCH_SECONDS):
+            # A start in progress owns the lock; look again next time.
+            if not self.lock.acquire(blocking=False):
+                continue
+            try:
+                exited = not self.proc or self.proc.poll() is not None
+            finally:
+                self.lock.release()
+            if not exited and self.healthy():
+                failures = attempt = 0
+                continue
+            failures += 1
+            if not exited and failures < self.HEALTH_FAILURES:
+                continue  # one slow answer is not a crash
+            with self.lock:
+                self.loaded = False
+                self.backend = "restarting"
+                self._stop_process(keep_backend=True)
+            if self.closed.wait(self.BACKOFF[min(attempt, len(self.BACKOFF) - 1)]):
+                return
+            attempt += 1
+            try:
+                self.start()
+                self.restarts += 1
+                failures = attempt = 0
+                print("Local conversation model restarted", flush=True)
+            except Exception as exc:
+                with self.lock:
+                    if not self.loaded:
+                        self.backend = "restarting"
+                print("Local conversation restart failed:", type(exc).__name__, flush=True)
+
     def close(self):
+        self.closed.set()
+        self._stop_process()
+        watcher = self.watcher
+        if watcher and watcher.is_alive() and watcher is not threading.current_thread():
+            watcher.join(2)
+
+    def _stop_process(self, keep_backend=False):
         with self.lock:
             self.loaded = False
-            self.backend = "off"
+            if not keep_backend:
+                self.backend = "off"
             if self.proc:
                 if self.proc.poll() is None:
                     self.proc.terminate()

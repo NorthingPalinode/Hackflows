@@ -86,8 +86,11 @@
  "rounds":[{"id":"r1","kind":"branch","ask":"…","card":"gull-1"}, {"id":"r2","kind":"quiz","ask":"…","card":"gull-2"}, …],
  "cards":{"gull-1":{"kicker":"…","big":"…","unit":"…","title":"…","body":"…","source":"…","art":"/art/v7/cards/gull-1.webp"}},
  "stamp":{"ring":"栈桥 · 回澜阁 · 飞羽","icon":"pavilion|spiral|peak|mug","gift":"栈桥飞羽",
-          "where":"…","how":"…","when":"…","tip":"…","walk":"…"}}
+          "where":"…","how":"…","when":"…","tip":"…","walk":"…"},
+ "relay":{"phrases":{"talk_seafood":"想带海鲜去野餐", …},"names":{"wind":"那阵红风", …},"reactions":["{name}说，{you}{phrase}？…", …]}}
 ```
+
+游玩卡字段（v7.1 起严格按语义）：`where` 真实去处，`how` 交通，`when` 最佳季节或时段，`tip` 小贴士，`walk` 真实的邻近去处。手账、印章、游玩卡只写真实地名（崂山是"崂山风景区 · 太清 / 巨峰"）；虚构的"海边晒阳石"只出现在住客自我介绍里。`relay` 是"传话"素材，前端不需要使用，服务器已在 `party` 里拼好整句。
 
 ### `POST /api/action`
 
@@ -95,17 +98,26 @@
 
 | 动作 | 额外字段 | 返回 |
 | --- | --- | --- |
-| `listen` | — | 板上等待敲门，返回 `{"event":"open","resident":k,"from":上一位或null}` |
-| `tap` / `demo` | `resident?`（仅彩排可指定） | 同上；彩排或手动敲门 |
-| `party` | — | `{"event":"group","count":0..3,"opening":{"id":"pair","text":"…"}}`；`opening` 由服务器按人数和引荐来源选好 |
-| `talk` | `round`: 0/1/2 | `{"event":"answered","round":r,"heard":["…"],"path":"branch\|quiz\|free\|silent","reply":{"id":"talk_seafood"\|null,"text":"…"},"verdict":"close\|low\|high\|right\|near\|null","facts":[{"id":"r1.fact","text":"…"}],"card":"gull-1"}`，或 `{"event":"declined","noCamera":bool}` |
+| `listen` | — | 板上等待敲门，返回 `{"event":"open","resident":k,"from":上一位或null,"entry":"microphone","first":bool,"session":{"noCamera":bool,"noPhoto":bool}}`。同一个拜访 id 已开过门时直接返回同一位，不再监听。本组四位都见过时立即返回 `{"event":"unavailable","complete":true,"session":{"met":[…],"cards":[…],"noCamera":bool,"noPhoto":bool}}` |
+| `tap` / `demo` | `resident?`（仅彩排可指定） | 同上；彩排或手动敲门。同一个拜访 id 重复调用返回同一位 |
+| `party` | — | `{"event":"group","count":0..3,"opening":{"id":"pair","text":"…"},"relay":{"text":"…"}或null,"session":{"noCamera":bool,"noPhoto":bool}}`；`opening` 由服务器按人数和引荐来源选好；同一次拜访重复调用返回同一结果。会话已关摄像头、彩排或设备离线时不做人数检测，`count` 为 0，照样返回开场白和传话，所以前端**总是**调用 `party` |
+| `talk` | `round`: 0/1/2 | `{"event":"answered","round":r,"heard":["…"],"path":"branch\|quiz\|free\|silent","reply":{"id":"talk_seafood"\|null,"text":"…"},"verdict":"close\|low\|high\|right\|near\|null","facts":[{"id":"r1.fact","text":"…"}],"card":"gull-1"}`，或 `{"event":"declined","noCamera":bool,"noPhoto":true,"session":{"noCamera":bool,"noPhoto":bool}}` |
 | `gesture` | — | `{"event":"done"}` 或 `{"event":"timeout","seen":bool}` |
 | `booth` | — | 与现有合影流程相同 |
-| `stamp` | — | `{"event":"stamp","stamp":{"resident":k,"code":"QD-XXXXXX","date":"2026-12-19","note":"寄语","response":"hand\|skip\|demo"},"session":{"met":[…],"cards":[…]},"next":k或null,"finale":bool}`，同一次拜访重复调用返回同一个章 |
+| `stamp` | — | `{"event":"stamp","stamp":{"resident":k,"code":"QD-XXXXXX","date":"2026-12-19","note":"寄语","response":"hand\|skip\|demo"},"session":{"met":[…],"cards":[…],"noCamera":bool,"noPhoto":bool},"next":k或null,"finale":bool}`，同一次拜访重复调用返回同一个章 |
 | `reset` | — | 清空本会话 |
 | `talk` 手动选择 | `round` 和可选的整数 `choice` | `0`、`1` 取本轮 `rounds[round].choices` 里的左右选项，`2` 跳过。三个值都不采集声音，返回同上。省略 `choice` 时彩排走示范回答，实机听游客说话。 |
 | `outside` | — | 回到门外时发送，返回 `{"event":"outside"}`。沿用本组 `session`，可带下一次拜访的新 `id`。从回到门外开始计时，重复发送不续期，90 秒没有敲门则清空本组。 |
 | 倾听反馈（`GET /api/feedback/<visitId>`） | — | `talk` 期间随 `heard` 返回 `level`，取值 0 到 1，表示当前音量。结束或取消后清除字幕和音量。 |
+
+### v7.1 会话语义（后端已实现）
+
+- **会话级隐私**：任何一位住客那里说过"不拍照"，本组 `noPhoto` 变为 true；说过"关掉摄像头"，`noCamera` 和 `noPhoto` 都变为 true。之后所有住客都遵守：`view` 返回 `unavailable`，`party` 不做人数检测，`gesture` 在 `noCamera` 时返回 `consent_required`，`booth` 返回 `consent_required`。标记出现在 `open`、`party`、`declined`、`stamp.session` 和 `view` 的 `unavailable` 里，字段名统一为 `session.noCamera`、`session.noPhoto`，只会从 false 变 true，`reset` 或会话过期后清空。
+- **"见过"的定义**：开门（`open`）只是选定住客；收到这次拜访的 `party`、`talk`、`gesture`、`booth` 或 `stamp` 才记进 `met`。同一个拜访 id 重复 `listen`/`tap`/`demo` 返回同一位。换新 id 开门时，本组开过门却没进入的旧拜访作废（之后用旧 id 请求得 400），它的住客不会被跳过，`from` 只引用真正见过的住客。
+- **传话**：会话只记下上一位住客命中的固定分支标签（优先 `talk_*`），不存原话。下一位的 `party` 返回 `relay.text`，前端在开场白之后、`intro` 之前显示；没有可转述的标签时为 null。
+- **预览断开**：动作开始时如果本拜访的预览已断，服务器关闭它，改用板子直连采集，不再返回 `unavailable`。前端收到 `/api/view` 的 `closed` 后可以重新请求 `view`。
+- **门外准备**：新拜访的 `view` 会释放本组上一位的预览和正在收尾的采集，不再因此返回 409；预览线程等板子空出来（最多约 6 秒），`view` 本身立即返回，前端可以马上开始 `listen`。
+- **本机模型守护**：模型进程退出或连续 3 次健康检查失败时，后台按 2、5、15、30、60 秒退避重启；期间 `dialogueEngine` 为 `restarting`，自由回答走通用接话池，不阻塞请求。
 
 - 彩排模式下，`talk` 用每位住客预设的示范回答（每轮一条），后端在 `script.py` 里写好 `demo` 字段，走真实的分类流程。三轮要尽量覆盖到命中关键词、猜谜和自由回答三条路径；自由回答用预写好的 `demoReply`，不调用模型。
 

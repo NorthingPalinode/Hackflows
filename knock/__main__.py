@@ -172,6 +172,7 @@ class Station:
     MAX_SESSIONS = 64
     OUTSIDE_SECONDS = 90
     IDLE_SECONDS = 15 * 60  # abandoned in the middle of a visit
+    RELEASE_SECONDS = 3  # a closing preview hands the board back within this
 
     def __init__(self, board=None, mode=None, conversation=None):
         self.board = board
@@ -190,13 +191,36 @@ class Station:
     def _in_use(self, key):
         return key in self.active or (self.viewer and self.viewer.key == key and self.viewer.alive())
 
+    def _sensing(self, *, besides=None):
+        """Signals still collecting. A cancelled one may linger while a device winds down."""
+        return any(k != besides and not s.is_set() for k, s in self.active.items())
+
+    def _release(self, key):
+        if key in self.active:
+            self.active[key].set()
+        if self.viewer and self.viewer.key == key:
+            self.viewer.close()
+
+    def _supersede(self, sid, key, *, opened):
+        """One page shows one visit per group, so a new visit id retires stale ones.
+
+        Their sensors and previews are always released. With ``opened`` a door
+        that opened but was never entered (the page paused mid-knock and came
+        back with a new id) is forgotten too, so its resident is not skipped
+        and never becomes a ``from.X`` the group has not met.
+        """
+        for other, visit in list(self.visits.items()):
+            if other == key or visit.session != sid:
+                continue
+            self._release(other)
+            if opened and visit.entry and not visit.seen:
+                del self.visits[other]
+
     def _reset(self, sid):
         for key, visit in list(self.visits.items()):
             if visit.session == sid:
-                if key in self.active:
-                    self.active[key].set()
+                self._release(key)
                 if self.viewer and self.viewer.key == key:
-                    self.viewer.close()
                     self.viewer = None
                 del self.visits[key]
         self.sessions.pop(sid, None)
@@ -224,7 +248,7 @@ class Station:
             if oldest is None:
                 raise Busy
             del self.visits[oldest]
-        self.visits[key] = Visit(sid)
+        self.visits[key] = Visit(sid, key=key)
 
     def status(self):
         with self.lock:
@@ -258,16 +282,21 @@ class Station:
             current = self.active.get(key)
             return current.hints(serial) if current else {"marker": ""}
 
-    def _view(self, key, visit):
-        if (not self.online or self.mode == "demo" or visit.camera_declined or visit.entry == "demo" or visit.receipt
+    def _view(self, key, visit, group):
+        if (not self.online or self.mode == "demo" or group.no_camera or visit.entry == "demo" or visit.receipt
                 or not (isinstance(self.board, BoardLink) or hasattr(self.board, "stream"))):
-            return {"event": "unavailable"}
+            return {"event": "unavailable", "session": group.flags()}
+        # The door asks for a preview right after the previous visit. Release
+        # that visit's leftovers now instead of answering 409 until they expire.
+        self._supersede(visit.session, key, opened=False)
         if self.viewer and self.viewer.alive():
             if self.viewer.key != key:
                 raise Busy
             return {"event": "view"}
-        if self.active:
+        if self._sensing(besides=key):
             raise Busy
+        # A cancelled sensor may hold the board for a moment longer. The
+        # preview worker waits for it, so the door can start listening now.
         self.viewer = Preview(self.board, key)
         self.viewer.worker.start()
         return {"event": "view"}
@@ -317,20 +346,34 @@ class Station:
             if not group.outside and not visit.receipt:
                 group.touched = now
             if action == "view":
-                return self._view(key, visit)
+                return self._view(key, visit, group)
             if action in ("photo", "peace"):
                 return {"event": "consent_required"}
             if action in ("tap", "demo") or (action == "listen" and visit.entry):
+                # The same visit id always gets the same door back.
+                if not visit.entry:
+                    self._supersede(sid, key, opened=True)
                 source = "demo" if self.mode == "demo" or action == "demo" else "touch"
                 return group.open(visit, source, resident, now)
             if action != "listen" and not visit.entry:
                 raise ValueError("Knock before visiting")
+            if action == "listen" and group.complete():
+                # All four met, nothing to listen for. Older pages treat this as
+                # "unavailable"; newer ones read ``complete`` and show the finale.
+                return {"event": "unavailable", "complete": True,
+                        "session": dict(met=group.met.copy(), cards=group.cards.copy(), **group.flags())}
             if action == "stamp":
                 if self.viewer and self.viewer.key == key:
                     self.viewer.close()
                 return group.stamp(visit)
             if visit.receipt or action not in {"listen", "party", "talk", "gesture", "booth"}:
                 raise ValueError("Invalid action")
+            if action != "listen":
+                group.commit(visit)  # the group is really with this resident now
+            if action == "party" and (visit.greeting or visit.entry == "demo" or group.no_camera
+                                      or self.mode == "demo" or not self.online):
+                # No headcount without a camera; the greeting and relay still come.
+                return group.opening(visit, 1 if visit.entry == "demo" else 0)
             if action == "talk" and (choice is not None or visit.entry == "demo"):
                 item = SCRIPTS[visit.resident]["rounds"][round]
                 examples = item["choices"] + [""]
@@ -339,15 +382,20 @@ class Station:
                 group.collect(visit, result)
                 return result
             if visit.entry == "demo":
-                if action == "party":
-                    return visit.opening(1)
                 return {"event": "done" if action == "gesture" else "unavailable"}
             if self.mode == "demo" or not self.online:
                 return {"event": "unavailable"}
-            if action in ("booth", "party", "gesture") and visit.camera_declined:
+            if action == "gesture" and group.no_camera:
+                return {"event": "consent_required"}
+            if action == "booth" and (group.no_camera or group.no_photo):
                 return {"event": "consent_required"}
             viewer = self.viewer
-            if self.active or (viewer and viewer.alive() and viewer.key != key):
+            if viewer and viewer.alive() and viewer.key != key:
+                raise Busy
+            own_preview = bool(viewer and viewer.key == key and viewer.alive() and not group.no_camera)
+            # Our own preview serialises its turns; the board must be idle,
+            # including a cancelled sensor that is still winding down.
+            if self.active if not own_preview else self._sensing():
                 raise Busy
             if action == "booth":
                 if visit.dialogue is None or visit.photo_done:
@@ -355,11 +403,11 @@ class Station:
                 visit.photo_done = True
             stop = self.active[key] = Signal(action)
         try:
-            device = self.board
-            if viewer and viewer.key == key and not visit.camera_declined:
-                if not viewer.alive():
-                    return {"event": "unavailable"}
-                device = viewer
+            device = viewer if own_preview else self.board
+            if viewer and viewer.key == key and not own_preview:
+                # The preview dropped, or the camera was declined: carry on with
+                # the board's own capture instead of failing the whole visit.
+                self._retire(viewer)
             op = SCRIPTS[visit.resident]["gesture"] if action == "gesture" else action
             if action == "talk":
                 result = self._talk(device, visit, round, stop)
@@ -372,17 +420,21 @@ class Station:
                     return {"event": "cancelled"}
                 event = result["event"]
                 if action == "listen" and event == "double_knock":
+                    if group.complete():
+                        return {"event": "unavailable", "complete": True}
+                    self._supersede(sid, key, opened=True)
                     return group.open(visit, "microphone", None, now)
                 if action == "party" and event == "group":
-                    return visit.opening(result.get("count"))
+                    return group.opening(visit, result.get("count"))
                 if action == "talk":
                     if event == "declined":
                         visit.photo_done = True
-                        visit.camera_declined |= bool(result.get("noCamera"))
-                        if visit.camera_declined and viewer and viewer.key == key:
-                            viewer.close()
+                        group.decline(result.get("noCamera"))
+                        if group.no_camera and self.viewer and self.viewer.key == key:
+                            self.viewer.close()
                         visit.dialogue = "silent"
-                        return {"event": "declined", "noCamera": visit.camera_declined}
+                        return {"event": "declined", "noCamera": group.no_camera, "noPhoto": group.no_photo,
+                                "session": group.flags()}
                     if event == "answered":
                         group.collect(visit, result)
                         return result
@@ -406,7 +458,17 @@ class Station:
             stop.set()
             stop.turn = None
             with self.lock:
-                self.active.pop(key, None)
+                if self.active.get(key) is stop:
+                    self.active.pop(key, None)
+
+    def _retire(self, viewer):
+        """Close a preview and give its worker a moment to hand the board back."""
+        viewer.close()
+        if viewer.worker.is_alive():
+            viewer.worker.join(self.RELEASE_SECONDS)
+        with self.lock:
+            if self.viewer is viewer:
+                self.viewer = None
 
     def _talk(self, device, visit, index, stop):
         if self.conversation:

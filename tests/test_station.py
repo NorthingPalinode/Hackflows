@@ -330,7 +330,8 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(stamp["resident"], "wind")
         self.assertEqual(stamp["note"], SCRIPTS["wind"]["stamp"]["notes"][1])
         self.demo.act("demo", uid(), sid)
-        self.assertEqual(self.demo.act("stamp", key, sid)["session"], {"met": ["wind"], "cards": ["wind-3h"]})
+        self.assertEqual(self.demo.act("stamp", key, sid)["session"],
+                         {"met": ["wind"], "cards": ["wind-3h"], "noCamera": False, "noPhoto": False})
         self.assertEqual(self.demo.status()["state"]["completed"], 1)
         with self.assertRaises(ValueError):
             self.demo.act("talk", key, sid, round=1)
@@ -354,19 +355,132 @@ class SessionTests(unittest.TestCase):
                 key, sid = uid(), uid()
                 self.live.act("tap", key, sid)
                 self.sensor.heard = ["关掉摄像头" if no_camera else "不拍照"]
+                flags = {"noCamera": no_camera, "noPhoto": True}
                 self.assertEqual(self.live.act("talk", key, sid, round=n),
-                                 {"event": "declined", "noCamera": no_camera})
+                                 {"event": "declined", **flags, "session": flags})
                 self.assertEqual(self.live.act("talk", key, sid, round=n, choice=2)["path"], "silent")
                 for op in ("photo", "peace", "booth"):
                     self.assertEqual(self.live.act(op, key, sid)["event"], "consent_required")
                 self.assertEqual(self.live.act("gesture", key, sid)["event"],
                                  "consent_required" if no_camera else "done")
-                self.assertEqual(self.live.act("party", key, sid)["event"],
-                                 "consent_required" if no_camera else "group")
+                calls = len(self.sensor.calls)
+                party = self.live.act("party", key, sid)
+                self.assertEqual(party["event"], "group")
+                self.assertEqual(party["session"], flags)
+                # Without a camera the greeting still comes, but nobody is counted.
+                self.assertEqual(len(self.sensor.calls), calls + (0 if no_camera else 1))
+                if no_camera:
+                    self.assertEqual((party["count"], party["opening"]["id"]), (0, "hello"))
                 self.sensor.heard = ["继续聊"]
                 self.assertEqual(self.live.act("talk", key, sid, round=0)["event"], "answered")
                 self.assertNotIn("继续聊", repr(self.live.visits))
                 self.assertNotIn("继续聊", repr(self.live.sessions))
+
+    def test_privacy_choice_covers_every_later_resident(self):
+        for no_camera in (False, True):
+            sid, first = uid(), uid()
+            flags = {"noCamera": no_camera, "noPhoto": True}
+            self.assertEqual(self.live.act("tap", first, sid)["session"], {"noCamera": False, "noPhoto": False})
+            self.sensor.heard = ["关一下摄像头" if no_camera else "我们不想被拍"]
+            self.live.act("talk", first, sid, round=0)
+            self.sensor.heard = ["继续"]
+            self.assertEqual(self.live.act("stamp", first, sid)["session"], dict(
+                met=self.live.sessions[sid].met, cards=[], **flags))
+            self.live.act("outside", uid(), sid)
+            second = uid()
+            opened = self.live.act("tap", second, sid)
+            self.assertEqual(opened["session"], flags)
+            calls = len(self.sensor.calls)
+            party = self.live.act("party", second, sid)
+            self.assertEqual(party["session"], flags)
+            self.assertEqual(len(self.sensor.calls), calls + (0 if no_camera else 1))
+            self.live.act("talk", second, sid, round=0, choice=2)
+            self.assertEqual(self.live.act("booth", second, sid)["event"], "consent_required")
+            self.assertEqual(self.live.act("gesture", second, sid)["event"],
+                             "consent_required" if no_camera else "done")
+            # Nobody can talk the group back into a photo with a later answer.
+            self.sensor.heard = ["拍照吧"]
+            self.live.act("talk", second, sid, round=1)
+            self.assertEqual(self.live.act("stamp", second, sid)["session"]["noPhoto"], True)
+            self.assertNotIn("booth", self.sensor.calls)
+            self.live.act("reset", second, sid)
+
+    def test_paused_knock_never_skips_or_introduces_an_unseen_resident(self):
+        for pause_with_new_id in (False, True):
+            sid = uid()
+            with patch("knock.encounter.secrets.choice", return_value="gull"):
+                first = uid()
+                self.demo.act("tap", first, sid)
+                self.demo.act("party", first, sid)
+                self.demo.act("stamp", first, sid)
+            self.demo.act("outside", uid(), sid)
+            ghost = uid()
+            # The door opens, but the page is hidden before the reply arrives.
+            self.assertEqual(self.demo.act("tap", ghost, sid)["resident"], "wind")
+            self.assertEqual(self.demo.sessions[sid].met, ["gull"])
+            key = uid() if pause_with_new_id else ghost
+            again = self.demo.act("tap", key, sid)
+            self.assertEqual((again["resident"], again["from"]), ("wind", "gull"))
+            if pause_with_new_id:
+                with self.assertRaises(ValueError):
+                    self.demo.act("party", ghost, sid)
+            self.demo.act("party", key, sid)
+            self.assertEqual(self.demo.sessions[sid].met, ["gull", "wind"])
+            self.assertEqual(self.demo.act("stamp", key, sid)["next"], "taoist")
+
+    def test_fourth_resident_reachable_after_a_ghost_and_listen_reports_complete(self):
+        sid = uid()
+        with patch("knock.encounter.secrets.choice", return_value="gull"):
+            for _ in range(3):
+                key = uid()
+                self.live.act("listen", key, sid)
+                self.live.act("talk", key, sid, round=0, choice=2)
+                self.live.act("stamp", key, sid)
+        ghost = uid()
+        self.assertEqual(self.live.act("listen", ghost, sid)["resident"], "brewer")
+        last = uid()
+        opened = self.live.act("listen", last, sid)
+        self.assertEqual((opened["resident"], opened["from"]), ("brewer", "taoist"))
+        self.live.act("party", last, sid)
+        self.assertTrue(self.live.act("stamp", last, sid)["finale"])
+        calls = len(self.sensor.calls)
+        done = self.live.act("listen", uid(), sid)
+        self.assertEqual((done["event"], done["complete"]), ("unavailable", True))
+        self.assertEqual(done["session"]["met"], RING)
+        self.assertEqual(len(self.sensor.calls), calls)
+        with self.assertRaises(ValueError):
+            self.live.act("tap", uid(), sid)
+
+    def test_relay_retells_one_authored_branch_to_the_next_resident(self):
+        sid, first = uid(), uid()
+        self.sensor.count = 2
+        with patch("knock.encounter.secrets.choice", return_value="gull"):
+            self.live.act("tap", first, sid)
+        self.assertIsNone(self.live.act("party", first, sid)["relay"])
+        self.sensor.heard = ["我带了大虾和小鱼干"]
+        self.assertEqual(self.live.act("talk", first, sid, round=0)["reply"]["id"], "talk_seafood")
+        self.sensor.heard = ["冬天"]
+        self.assertEqual(self.live.act("talk", first, sid, round=2)["reply"]["id"], "r3.winter")
+        self.live.act("stamp", first, sid)
+        self.assertEqual(self.live.sessions[sid].relay, {"from": "gull", "tag": "talk_seafood"})
+        for state in (self.live.visits, self.live.sessions):
+            self.assertNotIn("大虾", repr(state))
+            self.assertNotIn("小鱼干", repr(state))
+        second = uid()
+        self.live.act("tap", second, sid)
+        party = self.live.act("party", second, sid)
+        self.assertEqual(party["opening"]["id"], "from.gull")
+        self.assertIn(party["relay"]["text"], [t.format(name="阿白", you="你们", phrase="想带海鲜去野餐")
+                                               for t in SCRIPTS["wind"]["relay"]["reactions"]])
+        self.assertEqual(self.live.act("party", second, sid), party)
+        # Free talk leaves nothing to retell; the next resident just greets.
+        self.sensor.heard = ["想去一条开满花的小巷"]
+        self.assertEqual(self.live.act("talk", second, sid, round=0)["path"], "free")
+        self.live.act("talk", second, sid, round=2, choice=2)
+        self.live.act("stamp", second, sid)
+        third = uid()
+        self.live.act("tap", third, sid)
+        self.assertIsNone(self.live.act("party", third, sid)["relay"])
 
     def test_booth_requires_turn_and_cannot_replay(self):
         self.live.act("tap", self.key, self.sid)

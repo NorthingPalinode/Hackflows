@@ -153,6 +153,7 @@ class Conversation:
             if self.closed:
                 return
             self.chat.start()
+            self.chat.watch()  # restart the local model if it ever exits
             self.capability = "local"
         except Exception as exc:
             self.capability = "off"
