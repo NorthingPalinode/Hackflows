@@ -266,9 +266,15 @@ const emphasis=/金顶小亭子|蓝毛|老厂房|五月的风|五四运动|五�
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'word'}):null
 const closing=/^[，。！？、；：”’）》」』…—～,.!?;:)]+$/u, opening=/^[“‘（《「『(]+$/u
 function words(text,keep){
-  // A highlighted phrase is never split across lines.
+  // Names and key phrases (the emphasis list) are never split across lines.
   const split=s=>segmenter?Array.from(segmenter.segment(s),x=>x.segment):Array.from(s)
-  const parts=keep?[...split(text.slice(0,keep.index)),keep[0],...split(text.slice(keep.index+keep[0].length))]:split(text)
+  const parts=[]
+  let at=0
+  for(const hit of text.matchAll(keep)){
+    parts.push(...split(text.slice(at,hit.index)),hit[0])
+    at=hit.index+hit[0].length
+  }
+  parts.push(...split(text.slice(at)))
   const out=[]
   let carry=''
   for(const part of parts){
@@ -291,7 +297,7 @@ function writeLine(v,text,question=false){
   const glyphs=[]
   let offset=0
   // Lines break only between words; punctuation stays with the word before it.
-  for(const word of words(text,m)){
+  for(const word of words(text,new RegExp(emphasis.source,'g'))){
     const box=document.createElement('span')
     box.className='w'
     for(const ch of word){
