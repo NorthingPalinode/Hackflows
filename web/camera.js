@@ -5,7 +5,7 @@ const ctx=windowCanvas.getContext('2d')
 const label=document.getElementById('monitorLabel')
 
 export function camera(v,phase) {
-  let stopped=false,serial=0,last=0,expired=0
+  let stopped=false,serial=0,last=0,expired=0,reopened=0
   const here=()=>!stopped&&!v.controller.signal.aborted&&!document.hidden
   const arranging=()=>v.studio && ['invite','offer'].includes(phase())
   function clear(){
@@ -37,10 +37,15 @@ export function camera(v,phase) {
       const packet=await response.json()
       if(!here())return
       if(packet.closed){
+        // The preview worker went away (board hiccup). Ask for a fresh view instead of
+        // leaving the whole visit without a camera; give up quietly after a few tries.
         clear()
-        label.textContent='镜头未连接'
+        label.textContent='镜头重新连接中'
+        if(++reopened>4){label.textContent='镜头未连接';return}
+        setTimeout(reopen,900*reopened)
         return
       }
+      reopened=0
       if(packet.jpeg){
         serial=packet.serial
         const bytes=Uint8Array.from(atob(packet.jpeg),x=>x.charCodeAt(0))
@@ -67,6 +72,21 @@ export function camera(v,phase) {
       delay=230
     }
     if(here())setTimeout(read,delay)
+  }
+  async function reopen(){
+    if(!here())return
+    try{
+      for(let attempt=0;attempt<12&&here();attempt++){
+        const response=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},
+          signal:AbortSignal.any([v.controller.signal,AbortSignal.timeout(4000)]),
+          body:JSON.stringify({id:v.id,session:v.session,action:'view'})})
+        if(response.status===409){await new Promise(r=>setTimeout(r,150));continue}
+        const result=response.ok?await response.json():null
+        if(result?.event==='view'){serial=0;read();return}
+        break
+      }
+    }catch{}
+    if(here())label.textContent='镜头未连接'
   }
   function close(){
     if(stopped)return

@@ -10,20 +10,27 @@
   <link rel="preload" href="/fonts/ma-shan-zheng.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/room.css">
   <link rel="stylesheet" href="/visit.css">
+  <link rel="stylesheet" href="/show.css">
   <script type="module" src="/room.js"></script>
 </head>
 <body data-phase="boot">
   <main id="stage" aria-label="叩门有礼 · 青岛">
     <div id="world" aria-hidden="true">
       <img id="land" class="scene" alt="">
+      <img id="litLand" class="scene" alt="" hidden>
+      <canvas id="skyline" width="1" height="1"></canvas>
       <div id="actor" data-render="portrait" hidden>
         <div id="shadow"></div><img id="portrait" alt=""><canvas id="model"></canvas>
       </div>
+      <div id="cloudWall" hidden><div class="half left"></div><div class="half right"></div><svg class="crack" viewBox="0 0 100 100" preserveAspectRatio="none"><path pathLength="1" d="M52 0 L46 14 L55 27 L44 41 L53 55 L45 69 L54 83 L49 100"/></svg></div>
+      <div id="palm" hidden><svg viewBox="-110 -150 220 260" aria-hidden="true"></svg><span>你的手</span></div>
+      <b id="ding" hidden>叮！</b>
     </div>
     <div id="door">
       <img class="scene" src="/art/v7/facade.webp" alt="">
       <img id="opened" class="scene" alt="" hidden>
-      <div id="dusk"></div><div id="windows"></div>
+      <div id="dusk"></div><div id="slit"></div><div id="windows"></div>
+      <div id="knocker"></div>
       <div class="plaque"><strong>叩门有礼</strong><span>青岛</span></div>
       <div id="gleam"></div>
     </div>
@@ -34,29 +41,31 @@
       <div id="tagline"></div>
       <div id="knock"><div id="knocks"><i>咚</i><i>咚</i></div>
         <div><h2 id="caption"></h2><p id="doorHint"></p></div>
+        <div id="linger" hidden><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="lingerRing" cx="22" cy="22" r="19" pathLength="100"/></svg></div>
       </div>
     </section>
     <div id="heading" hidden>
-      <div class="where"><i>青岛</i><span id="place"></span></div><h1 id="who"></h1>
+      <div class="where"><i>青岛</i><span id="place"></span></div><h1 id="who"></h1><small id="count"></small>
     </div>
     <aside id="mini" hidden aria-label="本机镜像预览">
       <canvas id="monitor" width="1" height="1" aria-label="摄像头实时画面"></canvas>
       <span id="monitorLabel">连接镜头中</span>
     </aside>
     <section id="dialogue" class="paper" aria-live="polite" hidden>
-      <b id="speaker"></b><p id="line"></p>
+      <b id="speaker"></b><p id="line"></p><small id="skipHint"></small>
     </section>
     <aside id="slip" hidden><small>你说</small><p id="said"></p><strong id="verdict" hidden></strong></aside>
     <section id="listening" class="paper" hidden>
       <div class="listenTop"><div id="mic"></div><div><h2 id="listenTitle"></h2><div id="wave"></div></div></div>
-      <div id="heard"><small>正在听</small><p id="words"></p></div>
+      <div id="heard"><p id="words"></p></div>
       <div id="choices" hidden><button></button><button></button></div>
       <footer><span id="listenHint"></span><div class="meter"><i id="timeLeft"></i></div></footer>
     </section>
     <article id="card" class="paper" hidden></article>
     <button id="action" class="paper" hidden>
-      <span id="gesture"></span><strong id="prompt"></strong><span id="gestureHint"></span>
-      <span class="privacy"><span id="handIcon"></span>镜头只看手势，不拍照</span>
+      <span id="gesture"></span>
+      <span class="actionCopy"><strong id="prompt"></strong><span id="gestureHint"></span>
+      <span class="privacy"><span id="handIcon"></span>镜头只看手势，不拍照</span></span>
     </button>
     <section id="consent" class="paper" hidden>
       <h2>一起合影吗？</h2><div id="checks"></div><p id="hint"></p>
@@ -65,7 +74,6 @@
     <section id="mirror" hidden aria-label="合影取景框">
       <canvas id="viewfinder" width="1" height="1" role="img" aria-label="本轮同框预览"></canvas>
       <div id="countdown" hidden></div><div id="studioCaption"></div>
-      <button id="photoSave" hidden>合影保存到本机</button>
     </section>
     <section id="notebook" hidden aria-label="青岛手账"></section>
     <nav id="steps" aria-label="拜访进度" hidden></nav>
@@ -73,6 +81,13 @@
     <div id="status"><i></i><span id="source">门灯亮了，稍等片刻</span></div>
     <button id="volume" aria-label="关闭音效" title="音效 · M"><img src="/icons/volume-2.svg" alt=""></button>
     <p id="notice" role="status" hidden></p>
+    <aside id="judge" hidden aria-label="评委模式 · 幕后">
+      <header><b>幕后</b><span>本机 · 不保存</span><kbd>F2</kbd></header>
+      <div class="lane"><small>敲门与麦克风</small><canvas id="judgeWave" width="760" height="120"></canvas></div>
+      <div class="lane"><small>实时字幕</small><p id="judgeCaption">—</p></div>
+      <div class="lane two"><div><small>回答路径</small><p id="judgePath">—</p></div><div><small>手部关键点</small><canvas id="judgeHand" width="220" height="165"></canvas></div></div>
+      <ol id="judgePaths"><li data-path="branch">命中关键词 · 固定台词</li><li data-path="quiz">猜数字 · 区间回复</li><li data-path="free">本机模型接一句</li><li data-path="silent">沉默或跳过</li></ol>
+    </aside>
   </main>
   <dialog id="book" aria-labelledby="albumTitle">
     <form method="dialog"><button class="close" aria-label="关闭手账"><img src="/icons/x.svg" alt=""></button></form>
@@ -87,8 +102,9 @@
       <dt>←　→</dt><dd>倾听时选择预设回答</dd>
       <dt>1 至 4</dt><dd>彩排指定海鸥阿白、五月的风、海豹道士、啤酒小人</dd>
       <dt>D</dt><dd>彩排切换自动演示与手动敲门</dd>
-      <dt>M　B　S</dt><dd>切换音效、查看本组手账、保存已确认的合影</dd>
-      <dt>Esc</dt><dd>清空本组手账和合影，回到门外</dd>
+      <dt>M　B</dt><dd>切换音效、查看本组手账</dd>
+      <dt>F2</dt><dd>打开评委模式幕后层，再按一次关闭</dd>
+      <dt>Esc</dt><dd>关闭当前说明，或回到门外</dd>
     </dl>
     <p>合影请一至三人站在镜头中央，每个人在脸旁比 V 三秒。旁观者请站在画面外。说“不拍照”可跳过合影，说“关掉摄像头”可停用镜头。关闭说明后继续体验。</p>
   </dialog>

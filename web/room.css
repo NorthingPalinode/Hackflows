@@ -1,10 +1,12 @@
 @font-face{font-family:MaShan;src:url(/fonts/ma-shan-zheng.woff2) format("woff2");font-display:swap}
+/* Handwriting keeps mainland full-width punctuation (bottom-left commas, curly quotes). */
+@font-face{font-family:HandPunct;src:local("Noto Serif SC"),local("NotoSerifSC-Regular"),local("Source Han Serif SC"),local("SimSun");font-weight:100 900;unicode-range:U+2018-201F,U+2026,U+3001-3002,U+300A-300F,U+FF01,U+FF08-FF09,U+FF0C,U+FF1A-FF1B,U+FF1F,U+FF5E}
 :root{
   --ink:#183c38;--muted:#665d4f;--red:#bc3629;--paper:#fffaf0;--line:#dfd3b8;
   --live:#17845f;--mint:#ddf4e7;--sun:#ffdb89;
   --serif:"Noto Serif SC","Source Han Serif SC",STZhongsong,SimSun,serif;
   --sans:"Noto Sans SC","Microsoft YaHei",sans-serif;
-  --hand:MaShan,KaiTi,cursive;
+  --hand:HandPunct,MaShan,KaiTi,cursive;
   --pop:0 3px 0 #e5d5b6,0 18px 36px #2b180f3b,0 3px 9px #36170921;
   --soft:0 6px 18px #190e0930,inset 0 2px 0 #fffef9;
 }
@@ -26,17 +28,23 @@ img{pointer-events:none}
 #world{background:radial-gradient(circle at 50% 15%,#326a60,#173a39)}
 #land{transition:filter calc(var(--beat)*.45),transform calc(var(--beat)*.45)}
 body[data-studio] #land,[data-phase=stamp] #land{filter:blur(18px) brightness(.6);transform:scale(1.07)}
+body[data-studio] #skyline,[data-phase=stamp] #skyline{opacity:0}
 [data-phase=finale] #land{filter:brightness(.83)}
 #actor{left:var(--x);top:var(--floor);width:var(--size);aspect-ratio:1;transform:translate(-50%,-86.98%);pointer-events:none;
   transition:width calc(var(--beat)*.62) ease,left calc(var(--beat)*.6) ease,top calc(var(--beat)*.6) ease,opacity calc(var(--beat)*.34)}
 #portrait,#model{position:absolute;inset:0;width:100%;height:100%}
 #actor[data-render="3d"] #portrait,#actor[data-render="portrait"] #model{visibility:hidden}
 #shadow{--fall:-9%;position:absolute;left:50%;top:87%;width:54%;height:10%;transform:translate(-50%,-50%);
-  opacity:calc(.84 - var(--altitude,0)*2.6);background:radial-gradient(ellipse,#371b21bf 4%,#4f2a2e68 32%,transparent 69%);mix-blend-mode:multiply}
+  opacity:calc(.95 - var(--altitude,0)*2.6);background:radial-gradient(ellipse,#371b21bf 4%,#4f2a2e68 32%,transparent 69%);mix-blend-mode:multiply}
 #shadow:after,#shadow:before{content:"";position:absolute;inset:29% 23%;background:radial-gradient(ellipse at 30% 50%,#2f130fe3,transparent 30%),radial-gradient(ellipse at 70% 50%,#2f130fe3,transparent 30%)}
 #shadow:before{inset:0;background:radial-gradient(ellipse,#27142f85,transparent 70%);opacity:var(--shade-opacity,.36);filter:blur(var(--shade-blur,17px));transform:translate(var(--cast-x,var(--fall)),var(--cast-y,15%)) scale(1.6,1.4)}
 [data-key=taoist] #shadow:after,[data-key=wind] #shadow:after{inset:14% 5%;background:radial-gradient(ellipse,#27132bd9,transparent 67%)}
 [data-key=wind] #shadow:after{inset:16% 28%}
+#actor:after{content:"";position:absolute;left:50%;top:86.6%;width:40%;height:3.2%;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(ellipse,#1d0f0ad0 20%,#1d0f0a66 55%,transparent 72%);opacity:calc(.9 - var(--altitude,0)*4);pointer-events:none;z-index:-1}
+[data-key=taoist] #actor:after{width:52%;height:4%;top:86.9%}
+[data-key=wind] #actor:after{width:22%;opacity:calc(.55 - var(--altitude,0)*3)}
+#actor{isolation:isolate}
 [data-key=brewer] #shadow,[data-key=taoist] #shadow{--fall:12%}
 [data-key=wind] #stage{--x:862px;--size:852px;--floor:1092px}
 [data-key=taoist] #stage{--x:697px;--size:974px}
@@ -65,7 +73,7 @@ body[data-studio] #land,[data-phase=stamp] #land{filter:blur(18px) brightness(.6
 .pane:nth-child(even){left:1312px}
 .pane:nth-child(n+3){top:670px}
 .pane .glass{position:absolute;inset:0;overflow:hidden;mask-image:linear-gradient(#000 87%,transparent)}
-.pane img{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);filter:brightness(0) blur(2px);opacity:.63}
+.pane img{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);filter:brightness(.16) saturate(.3) blur(1.2px) drop-shadow(0 0 6px #ffe2a0);opacity:.78}
 .pane.met img{opacity:1;filter:drop-shadow(0 6px 8px #71320a99)}
 .pane .seal{position:absolute;width:78px;bottom:-12px;right:-22px;border-radius:50%;background:#fffbea;box-shadow:0 4px 8px #42180855}
 .pane.next{box-shadow:0 0 62px 21px #ffb735bb,inset 0 0 50px #fff6ac;background:#fff8968c;animation:lantern 2.3s ease-in-out infinite alternate}
@@ -114,6 +122,7 @@ body[data-studio] #land,[data-phase=stamp] #land{filter:blur(18px) brightness(.6
 #heading{left:58px;top:46px;color:white;text-shadow:0 3px 13px #14232de6}
 #heading:before{content:"";position:absolute;inset:-120px -140px -112px -115px;background:radial-gradient(ellipse at 30% 40%,#082637c9,#08263751 42%,transparent 71%);z-index:-1}
 #heading h1{font:900 76px/1.13 var(--serif);letter-spacing:3px;margin-top:6px}
+#heading small{display:inline-block;margin-top:10px;font:700 22px var(--sans);letter-spacing:2px;padding:4px 14px;border-radius:20px;background:#ffffff26;backdrop-filter:blur(4px)}
 .where{display:flex;align-items:center;gap:14px;font:700 29px var(--serif)}
 .where i{display:grid;place-items:center;width:52px;height:52px;background:var(--red);color:#fff4e6;font:700 20px/1.05 var(--serif);
   border-radius:7px;letter-spacing:1px;box-shadow:inset 0 0 0 3px #fff0dc80;transform:rotate(-4deg);text-shadow:none}
@@ -155,3 +164,40 @@ dialog p{font-size:.9em;color:var(--muted)}
 [data-key=brewer]:is([data-phase=listen],[data-phase=offer]) #stage{--x:648px;--size:997px}
 [data-view][data-layout=compact] #mini{width:179px}
 [data-view][data-key=taoist][data-layout=compact] #stage{--x:595px;--size:789px}
+
+/* After stamping, the code grows by itself for six seconds so a phone can read it. */
+#notebook.zoomCode .page.right .qrrow{position:absolute;inset:0;z-index:3;border:0;padding:0;flex-direction:column;justify-content:center;gap:22px;
+  border-radius:4px 22px 22px 4px;background:#fcf6e7f7;animation:unfold calc(var(--beat)*.4) both}
+#notebook.zoomCode .qrrow p{text-align:center;font-size:34px}
+#notebook.zoomCode .qrrow small{font-size:22px}
+
+/* Finale: the group's route on the coast, two ways to walk it, twelve cards. */
+[data-phase=finale] #notebook{top:96px;height:1000px}
+[data-phase=finale] .page{padding:38px 48px 30px}
+[data-phase=finale] .page h2{font-size:46px;margin:2px 0 6px}
+.map{width:100%;height:auto;border-radius:14px;box-shadow:inset 0 0 0 2px #cfe0d8,0 3px 10px #3d2a1414;margin-top:6px}
+.map .leg{stroke-dashoffset:1;animation:route calc(var(--beat)*1.05) ease-in-out both}
+.map .stop{opacity:0;animation:pin calc(var(--beat)*.7) cubic-bezier(.2,.9,.3,1.3) both}
+@keyframes route{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes pin{from{opacity:0}to{opacity:1}}
+.legend{display:flex;gap:22px;flex-wrap:wrap;margin-top:16px;font:700 24px var(--serif)}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--red);color:#fff;font:900 18px var(--serif);font-style:normal}
+.plans{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:10px 0 10px}
+.plans section{background:#fffaf0;border:2px solid #eadcbd;border-radius:16px;padding:12px 16px}
+.plans h3{font:900 26px var(--serif);color:var(--ink)}
+.plans h3 small{font:700 16px var(--sans);color:var(--red);margin-left:6px;letter-spacing:1px}
+.plans ol{list-style:none;margin:8px 0 6px;display:grid;gap:3px}
+.plans li{display:flex;justify-content:space-between;gap:10px;font:500 17px/1.4 var(--sans);color:var(--muted)}
+.plans li b{font:700 19px var(--serif);color:var(--ink);white-space:nowrap}
+.plans p{font:500 15px/1.5 var(--sans);color:#7b6d55}
+.cards12{display:grid;grid-template-columns:repeat(6,1fr);gap:9px;margin:4px 0 8px}
+.cards12 figure{position:relative;border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 2px 6px #3d2a1420;filter:grayscale(1) opacity(.5);
+  animation:unfold calc(var(--beat)*.5) both}
+.cards12 figure.got{filter:none}
+.cards12 img{width:100%;aspect-ratio:4/3;object-fit:cover}
+.cards12 figcaption{padding:4px 7px 6px;font:700 13px/1.3 var(--serif);color:var(--ink);min-height:44px}
+.cards12 figcaption b{display:block;color:var(--red);font:900 17px/1.1 var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cards12 .borrowed img{filter:saturate(.7) brightness(1.05)}
+[data-phase=finale] .qrrow{min-height:0;padding-top:12px;margin-top:auto}
+@media(prefers-reduced-motion:reduce){.map .stop{opacity:1;animation:none}.map .leg{stroke-dashoffset:0;animation:none}}

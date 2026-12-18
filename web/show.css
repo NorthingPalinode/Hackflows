@@ -1,0 +1,83 @@
+/* Choreography layers: door knock-back, reward set pieces, judges' layer. */
+#skyline,#litLand{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#skyline{mix-blend-mode:normal}
+#litLand{object-fit:cover}
+
+/* The brass knocker answers. A slice of the facade swings on its hinge. */
+#knocker{left:903px;top:698px;width:114px;height:124px;background:url(/art/v7/facade.webp) -903px -698px/1920px 1200px no-repeat;
+  transform-origin:50% 8%;pointer-events:none;opacity:0}
+#knocker.strike{animation:knocker calc(var(--beat)*.52) cubic-bezier(.3,.6,.4,1) both}
+@keyframes knocker{
+  0%{opacity:1;transform:perspective(420px) rotateX(0)}
+  38%{opacity:1;transform:perspective(420px) rotateX(-46deg) translateY(-3px);filter:brightness(1.15)}
+  56%{opacity:1;transform:perspective(420px) rotateX(4deg);filter:brightness(1.6) drop-shadow(0 0 14px #ffd27a)}
+  100%{opacity:0;transform:perspective(420px) rotateX(0)}
+}
+#slit{left:954px;top:586px;width:12px;height:430px;pointer-events:none;opacity:0;border-radius:6px;
+  background:linear-gradient(#ffe7a400,#fff4c8 18%,#ffe3a0 70%,#ffe7a400);box-shadow:0 0 26px 10px #ffd27a88,0 0 90px 30px #ffbf5a44}
+#slit.flash{animation:slit calc(var(--beat)*.6) ease-out both}
+@keyframes slit{0%{opacity:.1}22%{opacity:1}100%{opacity:.25}}
+[data-phase=knockback] #slit{opacity:.25}
+[data-phase=knockback] #door{animation:thud calc(var(--beat)*.18) 2 alternate}
+@keyframes thud{to{transform:scale(1.004)}}
+.pane.peek img{animation:peek calc(var(--beat)*1.7) ease-in-out both}
+.pane.peek{box-shadow:0 0 70px 26px #ffc04bbb,inset 0 0 50px #fff6ac}
+@keyframes peek{0%{translate:0 0;rotate:0deg}28%{translate:26px -8px;rotate:11deg;filter:brightness(.5) saturate(.6)}
+  70%{translate:26px -8px;rotate:9deg;filter:brightness(.5) saturate(.6)}100%{translate:0 0;rotate:0deg}}
+
+/* Linger ring: the door stays open for the same group, quietly. */
+#linger{width:58px;height:58px;flex:none;margin-left:-8px}
+#linger svg{width:100%;height:100%;transform:rotate(-90deg)}
+#linger circle{fill:none;stroke:#e8dcc2;stroke-width:4}
+#lingerRing{stroke:#c99a3a!important;stroke-linecap:round;stroke-dasharray:100}
+@keyframes linger{from{stroke-dashoffset:var(--from,0)}to{stroke-dashoffset:100}}
+
+/* Gull: the visitor's palm, mapped from the hand when keypoints exist. */
+#palm{width:230px;height:272px;transform:translate(-50%,-55%);pointer-events:none;z-index:2}
+#palm svg{width:100%;height:100%;filter:drop-shadow(0 8px 18px #ffd27a66)}
+#palm span{position:absolute;left:50%;bottom:-18px;transform:translateX(-50%);white-space:nowrap;
+  font:700 22px var(--sans);color:#fffdf6;text-shadow:0 2px 8px #0c2b3a}
+
+/* Sage: a cloud-patterned temple wall rises in frame, cracks, and splits. */
+#cloudWall{left:calc(var(--x) - 300px);top:calc(var(--floor) - 760px);width:600px;height:770px;pointer-events:none;z-index:1}
+#cloudWall .half{position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 770'%3E%3Cdefs%3E%3ClinearGradient id='w' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%23c45a42'/%3E%3Cstop offset='1' stop-color='%23983b2b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='14' y='96' width='572' height='600' fill='url(%23w)'/%3E%3Crect x='14' y='96' width='572' height='600' fill='none' stroke='%23762a1e' stroke-width='6'/%3E%3Crect x='0' y='690' width='600' height='80' fill='%23948a7c'/%3E%3Cpath d='M0 730H600M150 690V730M300 730V770M450 690V730M75 730V770M525 730V770' stroke='%23746a5e' stroke-width='4'/%3E%3Crect x='0' y='52' width='600' height='52' rx='8' fill='%23495457'/%3E%3Cpath d='M-10 52Q300 6 610 52' fill='%233a4447'/%3E%3Cg fill='%235f6b6e' stroke='%23384245' stroke-width='3'%3E%3Ccircle cx='20' cy='104' r='17'/%3E%3Ccircle cx='60' cy='104' r='17'/%3E%3Ccircle cx='100' cy='104' r='17'/%3E%3Ccircle cx='140' cy='104' r='17'/%3E%3Ccircle cx='180' cy='104' r='17'/%3E%3Ccircle cx='220' cy='104' r='17'/%3E%3Ccircle cx='260' cy='104' r='17'/%3E%3Ccircle cx='300' cy='104' r='17'/%3E%3Ccircle cx='340' cy='104' r='17'/%3E%3Ccircle cx='380' cy='104' r='17'/%3E%3Ccircle cx='420' cy='104' r='17'/%3E%3Ccircle cx='460' cy='104' r='17'/%3E%3Ccircle cx='500' cy='104' r='17'/%3E%3Ccircle cx='540' cy='104' r='17'/%3E%3Ccircle cx='580' cy='104' r='17'/%3E%3C/g%3E%3Cg fill='none' stroke='%23f7e7c3' stroke-width='11' stroke-linecap='round' opacity='.92'%3E%3Cpath d='M120 300c-40 0-40-56 0-56c10-40 74-40 84 0c40-8 56 46 16 56z'/%3E%3Cpath d='M150 284c-10-14 4-26 16-18M206 270c14-12 30 0 22 14'/%3E%3Cpath d='M360 470c-46 0-46-62 0-62c12-46 86-46 96 0c46-8 64 52 18 62z'/%3E%3Cpath d='M394 452c-12-16 4-30 18-20M456 436c16-14 34 0 26 16'/%3E%3Cpath d='M110 560c-30 0-30-40 0-40c8-30 54-30 62 0c30-6 42 34 12 40z'/%3E%3Cpath d='M380 230c-26 0-26-36 0-36c8-26 48-26 54 0c26-4 36 30 10 36z'/%3E%3C/g%3E%3Cpath d='M30 640H570' stroke='%23e9c98d' stroke-width='5' stroke-dasharray='18 10'/%3E%3C/svg%3E") center/100% 100% no-repeat;
+  filter:drop-shadow(0 20px 22px #2a1a1255)}
+#cloudWall .left{clip-path:polygon(0 0,52% 0,46% 14%,55% 27%,44% 41%,53% 55%,45% 69%,54% 83%,49% 100%,0 100%)}
+#cloudWall .right{clip-path:polygon(52% 0,100% 0,100% 100%,49% 100%,54% 83%,45% 69%,53% 55%,44% 41%,55% 27%,46% 14%)}
+#cloudWall .crack{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#cloudWall .crack path{fill:none;stroke:#ffe9a8;stroke-width:1.4;stroke-dasharray:1;stroke-dashoffset:1;filter:drop-shadow(0 0 3px #ffd06a);vector-effect:non-scaling-stroke}
+#cloudWall .crack path{stroke-width:7}
+#cloudWall.rise .half{transform-origin:50% 100%;animation:wallUp calc(var(--beat)*.48) cubic-bezier(.2,.9,.3,1.15) both,wallShake calc(var(--beat)*.08) calc(var(--beat)*.62) 6 alternate}
+#cloudWall.rise .crack path{animation:crack calc(var(--beat)*.5) calc(var(--beat)*.6) ease-in forwards}
+#cloudWall.split .left{animation:splitL calc(var(--beat)*.8) cubic-bezier(.3,.1,.6,1) forwards}
+#cloudWall.split .right{animation:splitR calc(var(--beat)*.8) cubic-bezier(.3,.1,.6,1) forwards}
+#cloudWall.split .crack{animation:fade calc(var(--beat)*.25) forwards}
+@keyframes wallUp{from{transform:scaleY(0);opacity:.3}to{transform:scaleY(1);opacity:1}}
+@keyframes wallShake{from{translate:-3px 0}to{translate:3px 0}}
+@keyframes crack{to{stroke-dashoffset:0}}
+@keyframes splitL{to{transform:translate(-230px,40px) rotate(-11deg);opacity:0}}
+@keyframes splitR{to{transform:translate(230px,40px) rotate(11deg);opacity:0}}
+@keyframes fade{to{opacity:0}}
+
+/* Brewer: the clink. */
+#ding{font:400 88px/1 var(--hand);color:#ffd45e;-webkit-text-stroke:3px #7a3d0c;paint-order:stroke fill;transform:translate(-50%,-50%);z-index:2;
+  text-shadow:0 0 22px #fff3b0}
+#ding.pop{animation:ding calc(var(--beat)*1.1) cubic-bezier(.2,.9,.3,1.3) both}
+@keyframes ding{0%{scale:.2;opacity:0;rotate:-14deg}25%{scale:1.15;opacity:1}60%{scale:1;opacity:1;rotate:-6deg}100%{scale:1.05;opacity:0;translate:0 -40px}}
+
+/* F2 · behind the scenes. */
+#judge{left:30px;top:118px;width:440px;z-index:6;padding:18px 20px 16px;border-radius:22px;color:#eaf6f1;
+  background:#0b201ee8;border:1px solid #5be0a455;box-shadow:0 18px 40px #0008;font:500 18px/1.45 var(--sans)}
+#judge header{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+#judge header b{font:900 24px var(--serif);color:#fff}
+#judge header span{flex:1;color:#68eab5;font-weight:700;letter-spacing:1px}
+#judge kbd{font:700 15px var(--sans);border:1px solid #fff5;border-radius:6px;padding:1px 7px}
+#judge .lane{border-top:1px solid #ffffff1c;padding:9px 0}
+#judge small{display:block;color:#9fc7bb;font-size:15px;letter-spacing:2px}
+#judge canvas{display:block;width:100%;height:auto}
+#judge .two{display:grid;grid-template-columns:1fr 160px;gap:14px;align-items:start}
+#judge p{font:700 22px/1.4 var(--serif);min-height:1.4em;color:#fff7d8;overflow-wrap:anywhere}
+#judgePaths{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+#judgePaths li{font-size:15px;padding:5px 9px;border-radius:9px;background:#ffffff0d;color:#a9c4bc}
+#judgePaths li.on{background:#5be0a4;color:#0b201e;font-weight:700}
+@media(prefers-reduced-motion:reduce){#knocker,#slit{display:none}}

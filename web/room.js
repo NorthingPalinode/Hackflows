@@ -1,9 +1,12 @@
 import { ambience } from './effects.js'
-import { picture, saveCanvas, travelPage, finale, collection } from './ticket.js'
+import { picture, travelPage, finale, collection, zoomCode } from './ticket.js'
 import { camera } from './camera.js'
 import { studio } from './studio.js'
 import { initSound, toggleSound, sound } from './sound.js'
 import { album, facade, steps, knowledge, icon, target, handDots, worldPath, portraitPath } from './graphics.js'
+import { reward as rewardShow, dimSkyline, knockBack, aimTail } from './show.js'
+import { words, curly, emphasis, setWrapped } from './text.js'
+import { judge } from './judge.js'
 
 const $=id=>document.getElementById(id)
 const body=document.body
@@ -13,9 +16,10 @@ const effects=ambience($('fx'))
 const visual=import('./actor.js').then(m=>m.stage($('model'),$('actor'))).catch(()=>null)
 const cancelled=Symbol('cancelled')
 const titles={demo:'自动彩排 · 无采集',manual:'手动彩排 · 无采集',desktop:'本机互动',board:'松果 CAM'}
-let station,actors,visit,paused,group,auto=false,speed=1,nextKey,phase='boot',noticeTimer,typing
+let station,actors,visit,paused,group,auto=false,speed=1,nextKey,phase='boot',noticeTimer,typing,litArt
 const label=()=>titles[station.mode==='demo'&&!auto?'manual':station.mode]
-const fresh=()=>({id:crypto.randomUUID(),met:[],stamps:{},cards:[],next:null})
+// Camera and photo choices belong to the whole group, not one resident.
+const fresh=()=>({id:crypto.randomUUID(),met:[],stamps:{},cards:[],next:null,noCamera:false,noPhoto:false})
 
 function resize(){
   $('stage').style.zoom=Math.min(innerWidth/1920,innerHeight/1200)
@@ -35,6 +39,7 @@ function toast(message){
 function play(event){
   if(speed===1)sound(event,visit?.person?.key)
 }
+const TALKING=['greeting','relay','intro','ask','answer','fact','declined','story','action','reward','encore','miss','invite','refer','goodbye','last']
 function enter(name,index){
   phase=name
   body.dataset.phase=name
@@ -44,33 +49,39 @@ function enter(name,index){
   body.toggleAttribute('data-arranging',preview)
   if(preview)visit.camera.show()
   body.toggleAttribute('data-studio',studio)
-  $('door').hidden=!['door','opening','return','paused'].includes(name)
+  $('door').hidden=!['door','knockback','opening','return','paused'].includes(name)
   $('stageTouch').hidden=$('welcome').hidden=name!=='door'
   $('notebook').hidden=!['stamp','finale'].includes(name)
-  $('notebook').classList.remove('zoomCode')
-  if($('notebook').hidden)$('notebook').replaceChildren()
-  $('mini').hidden=!visit?.camera||studio||['offer','stamp','finale','return','opening'].includes(name)
+  if($('notebook').hidden){$('notebook').replaceChildren();$('notebook').classList.remove('zoomCode')}
+  $('mini').hidden=!visit?.camera||studio||['offer','stamp','finale','return','opening','knockback','reward'].includes(name)
   $('mirror').hidden=!studio
   $('countdown').hidden=name!=='countdown'
-  $('photoSave').hidden=true // Visitor photos are never written to the kiosk's disk.
-  $('heading').hidden=!['intro','greeting'].includes(name)
-  $('dialogue').hidden=(studio&&name!=='invite')||['opening','stamp','door','return','finale','paused'].includes(name)
+  $('heading').hidden=!['intro','greeting','relay'].includes(name)
+  $('dialogue').hidden=!TALKING.includes(name)||(studio&&name!=='invite')
   $('slip').hidden=name!=='answer'
   if($('slip').hidden)$('said').textContent=''
   $('listening').hidden=name!=='listen'
   if(name!=='listen')$('words').textContent=''
-  $('card').hidden=name!=='fact'
+  if(name!=='fact')$('card').hidden=true
   $('action').hidden=name!=='action'
   $('consent').hidden=name!=='offer'
   $('steps').hidden=index==null
   if(index!=null)steps(index,visit.round)
   if(name!=='listen')delete body.dataset.hearing
-  $('album').hidden=name==='paused'
+  $('album').hidden=['paused','finale','knockback'].includes(name)
   effects(name,visit?.person,speed)
   actors?.cue(name)
 }
 function check(v){
   if(v!==visit||v.controller.signal.aborted)throw cancelled
+}
+// Whatever the server reports about the group's privacy choices is sticky for the session.
+function adopt(result){
+  const flags=[result?.session,result?.flags,result?.opening?.session].filter(x=>x&&typeof x==='object')
+  for(const f of flags){
+    if(f.noCamera)group.noCamera=true
+    if(f.noPhoto)group.noPhoto=true
+  }
 }
 
 function post(v,action,extra={},options={}){
@@ -97,6 +108,7 @@ async function request(v,action,extra={},ms=9000,operation){
     if(!response.ok)throw Error(action+' / '+response.status)
     const data=await response.json()
     check(v)
+    adopt(data)
     return data
   }
 }
@@ -149,6 +161,7 @@ const wait=(v,ms,skip=false)=>step(v,ms,{skip:skip?'skip':null})
 function stop(){
   if(visit){
     clearTimeout(visit.expiry);clearTimeout(visit.single)
+    visit.show?.stop()
     visit.controller.abort()
     visit.camera?.close()
     visit.studio?.dispose()
@@ -157,9 +170,9 @@ function stop(){
   }
   cancelAnimationFrame(typing)
   actors?.hide()
+  actors?.mood('neutral')
   $('actor').hidden=true
   $('viewfinder').width=$('viewfinder').height=1
-  $('photoSave').onclick=null
   $('notice').hidden=true
   $('checks').replaceChildren()
   $('line').replaceChildren()
@@ -167,6 +180,7 @@ function stop(){
   $('card').replaceChildren()
   delete $('card').dataset.card
   delete body.dataset.key
+  judge.reset()
 }
 function reset(start=true){
   if(group)release({id:visit?.id||paused?.id||crypto.randomUUID(),session:group.id},'reset')
@@ -181,21 +195,26 @@ function hit(n,quiet=false){
   if(n&&!quiet)play('knock')
   for(const [i,d] of [...$('knocks').children].entries())d.classList.toggle('active',i<n)
   $('caption').textContent=n===1?'听到一次，再敲一下':visit.welcome
+  if(n)judge.knock(n===1?'咚':'咚咚')
 }
+// Taps are buffered: a double knock while the door is still getting ready is kept, not lost.
 function knock(){
   const v=visit
-  if(phase!=='door'||!v?.send)return
+  if(phase!=='door'||!v||v.opening)return
   clearTimeout(v.single)
   if(v.knocked){
-    hit(2);v.send('tap')
+    v.gap=(performance.now()-v.firstKnock)/1000
+    hit(2)
+    if(v.send)v.send('tap')
+    else v.pendingTap=true
   }else{
-    hit(1);v.knocked=true
+    hit(1);v.knocked=true;v.firstKnock=performance.now()
     v.single=setTimeout(()=>{v.knocked=false;hit(0)},1900)
   }
 }
 
 async function setupCamera(v){
-  if(!v.demo&&station.preview&&station.online&&!v.noCamera&&!v.photoStarted){
+  if(!v.demo&&station.preview&&station.online&&!v.noCamera&&!group.noCamera&&!v.photoStarted){
     v.viewPending=true
     const result=await request(v,'view').catch(()=>null)
     check(v)
@@ -205,18 +224,32 @@ async function setupCamera(v){
   }
 }
 
+function linger(){
+  // A gentle ring that empties while the door waits for the same group.
+  const ring=$('lingerRing'), holder=$('linger')
+  holder.hidden=!group.met.length||!group.expires
+  if(holder.hidden)return
+  const left=Math.max(0,group.expires-Date.now())
+  ring.style.animation='none';void ring.getBoundingClientRect()
+  ring.style.animation=`linger ${left}ms linear forwards`
+  ring.style.strokeDashoffset=String(100-100*left/90000)
+  ring.style.setProperty('--from',String(100-100*left/90000))
+}
+
 async function door(v,instant){
   facade(station,group);album(station,group)
-  v.welcome=v.demo&&!auto?'轻触门环，或按两次空格':'站到门前，轻敲桌面两下'
-  $('doorHint').textContent=group.next?'继续串门 · 90 秒无人敲门后清空本组手账':'一次遇见一位住客 · 约 4 分钟 · 一至三人一起'
+  const n=group.met.length
+  v.welcome=v.demo&&!auto?'轻触门环，或按两次空格':n?'再敲两下，见下一位住客':'站到门前，轻敲桌面两下'
+  $('doorHint').textContent=n?`第 ${n+1}/${station.ring.length} 位住客 · 门还为你们开着`:'一次遇见一位住客 · 约 4 分钟 · 一至三人一起'
   hit(0)
   enter('door')
   source(label())
-  if(group.met.length){
+  if(n){
     group.expires??=Date.now()+90000
     v.expiry=setTimeout(()=>reset(),Math.max(0,group.expires-Date.now()))
+    linger()
     await request(v,'outside')
-  }
+  }else $('linger').hidden=true
   if(!v.demo&&!station.online){
     if(station.canConnect)await request(v,'connect',{},12000).catch(()=>{})
     check(v)
@@ -229,28 +262,32 @@ async function door(v,instant){
     const live=!v.demo&&station.online
     const automatic=v.demo&&auto
     if(live)source(label()+' · 正在准备麦克风')
-    else if(!v.demo)source('设备暂不可用 · 可轻触门环两次')
+    else if(!v.demo)source('麦克风暂时没接上 · 也可以轻触门环两次')
     const delay=instant?240:group.next?7300:5400
-    const result=await step(v,live?105500:automatic?delay:v.demo?0:9500,{
+    const result=v.pendingTap?{event:'tap'}:await step(v,live?105500:automatic?delay:v.demo?0:9500,{
       op:live?'listen':null,skip:'tap',
       tick:automatic?elapsed=>{
-        if(elapsed>=delay-620&&!v.knocked){hit(1);v.knocked=true}
+        if(elapsed>=delay-620&&!v.knocked){hit(1);v.knocked=true;v.firstKnock=performance.now()}
+        judge.level(elapsed>=delay-640&&elapsed<delay-560||elapsed>=delay-200?.85:.04+.03*Math.random())
       }:null,
-      feedback:({marker})=>{
+      feedback:({marker,level})=>{
         if(marker)source(label()+' · 正在听敲门声',true)
+        judge.level(level??(marker==='first'?.9:.05))
         if(!v.knocked)hit(marker==='first'?1:0,true)
       }
     })
+    v.pendingTap=false
     check(v)
     if(result.event==='open'||result.event==='tap'||automatic){
       clearTimeout(v.expiry);clearTimeout(v.single);group.expires=null
+      v.opening=true
       hit(2,!automatic)
       if(result.event==='open')return result
       const key=nextKey;nextKey=null
       return request(v,result.event==='tap'?'tap':'demo',key?{resident:key}:{})
     }
     if(result.event==='unavailable'||!live&&!v.demo){
-      source('设备暂不可用 · 正在重新连接')
+      source('麦克风暂时没接上 · 正在重新连接')
       if(v.camera){v.camera.close();v.camera=null}
       if(station.canConnect)await request(v,'connect',{},12000).catch(()=>{})
       check(v)
@@ -262,46 +299,24 @@ async function door(v,instant){
   }
 }
 
-const emphasis=/金顶小亭子|蓝毛|老厂房|五月的风|五四运动|五四广场|海豹道士|小青岛|一千一百三十二米|红色的风|十多万只|国家一级保护动物|斑海豹|穿墙术|崂山云签|琴岛|麦芽汽水|麦浪金章|栈桥飞羽|五月风笺|豆沙包|油条|八大关|奥帆中心|红嘴鸥|回澜阁|一百二十多岁/
-const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'word'}):null
-const closing=/^[，。！？、；：”’）》」』…—～,.!?;:)]+$/u, opening=/^[“‘（《「『(]+$/u
-function words(text,keep){
-  // Names and key phrases (the emphasis list) are never split across lines.
-  const split=s=>segmenter?Array.from(segmenter.segment(s),x=>x.segment):Array.from(s)
-  const parts=[]
-  let at=0
-  for(const hit of text.matchAll(keep)){
-    parts.push(...split(text.slice(at,hit.index)),hit[0])
-    at=hit.index+hit[0].length
-  }
-  parts.push(...split(text.slice(at)))
-  const out=[]
-  let carry=''
-  for(const part of parts){
-    // Punctuation and sentence-final particles (吧、啦、呀…) never start a line on their own.
-    if((closing.test(part)||/^[吧啦呀呢吗哦了啊嘛哟喽][，。！？、…!?]*$/u.test(part))&&out.length)out[out.length-1]+=part
-    else if(opening.test(part))carry+=part
-    else{out.push(carry+part);carry=''}
-  }
-  if(carry)out.push(carry)
-  return out
-}
 function writeLine(v,text,question=false){
+  text=curly(text)
   const line=$('line')
   cancelAnimationFrame(typing)
   line.replaceChildren()
   line.setAttribute('aria-label',text)
   $('dialogue').classList.toggle('question',question)
   $('speaker').textContent=question?(v.person.rounds[v.round].kind==='quiz'?'考考你':v.person.name+'问你'):v.person.name
-  const m=emphasis.exec(text)
+  $('skipHint').textContent=v.demo?'空格可跳过':'说“跳过”或按空格'
+  const marks=[...text.matchAll(emphasis)].slice(0,2).map(m=>[m.index,m.index+m[0].length])
   const glyphs=[]
   let offset=0
   // Lines break only between words; punctuation stays with the word before it.
-  for(const word of words(text,new RegExp(emphasis.source,'g'))){
+  for(const word of words(text)){
     const box=document.createElement('span')
     box.className='w'
     for(const ch of word){
-      const bright=m&&offset>=m.index&&offset<m.index+m[0].length
+      const bright=marks.some(([a,b])=>offset>=a&&offset<b)
       const el=document.createElement(bright?'mark':'span')
       el.textContent=ch;el.className='waiting';el.setAttribute('aria-hidden','true')
       box.append(el);glyphs.push(el)
@@ -309,6 +324,7 @@ function writeLine(v,text,question=false){
     }
     line.append(box)
   }
+  requestAnimationFrame(()=>aimTail(v.person?.key))
   const start=performance.now()
   let count=0
   function reveal(now){
@@ -321,13 +337,14 @@ function writeLine(v,text,question=false){
     if(count<glyphs.length)typing=requestAnimationFrame(reveal)
   }
   reveal(start)
+  return motion.matches?0:glyphs.length/.03
 }
 const dwell=text=>Math.max(2800,1200+Array.from(text).length*200)
-async function say(v,name,index,text=v.person.lines[name]){
+async function say(v,name,index,text=v.person.lines[name],extra=0){
   check(v)
   enter(name,index)
   writeLine(v,text,name==='ask')
-  await wait(v,dwell(text),true)
+  await wait(v,dwell(text)+extra,true)
   check(v)
 }
 
@@ -337,24 +354,40 @@ async function welcome(v){
   $('land').src=worldPath(key)
   $('portrait').src=portraitPath(key)
   $('who').textContent=person.name;$('place').textContent=person.place
+  $('count').textContent=`第 ${Math.min(station.ring.length,group.met.filter(k=>k!==key).length+1)}/${station.ring.length} 位住客`
   $('actor').hidden=false
   album(station,group,key)
   actors?.show(key,speed)
+  actors?.mood('neutral')
+  if(!v.introduced&&!v.knockedBack){
+    // The door answers the visitors' knock, then opens.
+    enter('knockback')
+    await Promise.race([knockBack({gap:v.gap||.42,speed,resident:key,play}),
+      new Promise((_,fail)=>v.controller.signal.addEventListener('abort',()=>fail(cancelled),{once:true}))])
+    check(v)
+    v.knockedBack=true
+  }
   enter('opening');play('open')
   if(v.introduced){
     source(label())
     return
   }
-  if(!v.demo)source(v.noCamera?'镜头已停用':label()+' · 人数检测，不拍照',!v.noCamera)
+  const camera=!v.noCamera&&!group.noCamera
+  if(!v.demo)source(camera?label()+' · 数一数几位朋友，不拍照':'镜头已停用',camera)
   const [result]=await Promise.all([
-    v.noCamera?null:step(v,11000,{op:'party'}),
+    camera?step(v,11000,{op:'party'}):null,
     wait(v,motion.matches?140:2240)
   ])
   check(v)
   v.party=result?.count||0
   source(v.demo?label():v.party?label()+' · '+v.party+' 人同行':'本机对白')
   const greeting=v.arrival.from?'from.'+v.arrival.from:'hello'
+  actors?.mood('happy')
   await say(v,'greeting',0,result?.opening?.text||person.lines[greeting])
+  // A tag the previous resident heard (never the visitor's words) travels with the group.
+  const relay=result?.relay?.text||result?.opening?.relay?.text
+  if(relay)await say(v,'relay',0,relay)
+  actors?.mood('neutral')
   await say(v,'intro',0)
   v.introduced=true
 }
@@ -367,12 +400,13 @@ function listenFeedback(v,{marker,heard,level,elapsed,parts}){
   $('listening').classList.toggle('idle',thinking)
   $('listenTitle').textContent=thinking?'让我想一想…':marker==='next'&&another?'下一位想说什么？':marker==='speaking'?'我在听，慢慢说':'轮到你说啦'
   $('words').textContent=(heard||'').slice(0,30)
+  judge.caption(heard);judge.level(level)
   $('timeLeft').style.width=Math.max(0,100*(1-(elapsed||0)/22000))+'%'
   for(const [i,bar] of [...$('wave').children].entries()){
     const a=.23+.77*Math.abs(Math.sin(i*3.86+(motion.matches?0:performance.now()/152)))
     bar.style.height=(8+Math.round(a*39*Math.sqrt(Math.min(1,level||0))))+'px'
   }
-  if(!v.demo)source(thinking?'本机正在准备回应':'声音只在本机识别 · 不保存',!thinking)
+  if(!v.demo)source(thinking?'想一想怎么回答你':'声音只在本机识别 · 不保存',!thinking)
 }
 
 async function listen(v,item){
@@ -398,13 +432,14 @@ async function listen(v,item){
   }
   check(v)
   if(result.event==='declined'){
-    v.declined=true
+    v.declined=group.noPhoto=true
     if(result.noCamera){
-      v.noCamera=true;v.camera?.close();v.camera=null
+      v.noCamera=group.noCamera=true;v.camera?.close();v.camera=null
     }
     $('listening').hidden=true
     $('words').textContent=''
-    source('已停止本轮倾听')
+    source(v.noCamera?'镜头已关闭':'这次不拍照')
+    actors?.mood('happy')
     await say(v,'declined',1,v.noCamera?'镜头关好啦，咱们接着聊。':'好呀，这次就不拍照了。')
   }
   if(result.event!=='answered'){
@@ -412,33 +447,50 @@ async function listen(v,item){
     result=await request(v,'talk',{round:v.round,choice})
   }
   source(v.demo?label():label()+' · 本机对白')
+  judge.path(result.path,{branch:result.reply?.id||'',quiz:result.verdict||'',free:'不超过 22 字 · 不讲事实',silent:'直接讲知识点'}[result.path]||'')
   return result
 }
 
 async function question(v){
   const item=v.person.rounds[v.round]
+  actors?.mood('neutral')
   await say(v,'ask',1,item.ask)
   const result=await listen(v,item)
   check(v)
   if(result.reply?.text){
-    $('said').textContent=result.heard.join(' · ').slice(0,30)
+    setWrapped($('said'),result.heard.join(' · ').slice(0,30))
     const verdict={near:'差一\n点点',right:'答对\n啦！',low:'再高\n一点',high:'再低\n一点',close:'很接\n近！'}[result.verdict]
     $('verdict').hidden=!verdict
     $('verdict').textContent=verdict||''
+    actors?.mood(['low','high','near'].includes(result.verdict)?'oops':'happy')
     await say(v,'answer',1,result.reply.text)
   }
   result.heard=[]
+  actors?.mood('neutral')
   play('page')
   knowledge(result.card,v.person)
   const facts=result.facts.length?result.facts:[{text:v.person.cards[result.card].title}]
+  let shown=false
   for(const fact of facts){
     check(v)
     // The seal's first fact is about wishes. Its wildlife card belongs to the next line.
     const show=result.card!=='taoist-1'||fact.id!=='r1.fact'
     enter('fact',1)
-    $('card').hidden=!show
-    writeLine(v,fact.text)
-    const action=await wait(v,dwell(fact.text),true)
+    $('card').hidden=!shown
+    // The line says the hook; the card slides in once it has been said, carrying the numbers.
+    const typed=writeLine(v,fact.text)
+    let action={event:null}
+    if(show&&!shown){
+      action=await wait(v,typed+420,true)
+      check(v)
+      $('card').hidden=false;shown=true
+      play('choice')
+    }
+    if(action.event!=='collect'){
+      const card=v.person.cards[result.card]
+      const reading=shown?Math.max(4200,Array.from(card.body||'').length*120):0
+      action=await wait(v,Math.max(dwell(fact.text)-typed,600)+reading,true)
+    }
     if(action.event==='collect')break
   }
   check(v)
@@ -446,36 +498,56 @@ async function question(v){
     group.cards=group.cards.filter(id=>id!=='wind-3h'&&id!=='wind-3')
   }
   if(!group.cards.includes(result.card))group.cards.push(result.card)
-  if(!motion.matches){
+  if(!motion.matches&&!$('card').hidden){
     const card=$('card'),slot=document.querySelector('.slot.now')
-    const a=card.getBoundingClientRect(),b=slot.getBoundingClientRect()
-    const zoom=$('stage').getBoundingClientRect().width/1920
-    const dx=(b.x-a.x+(b.width-a.width)/2)/zoom,dy=(b.y-a.y+(b.height-a.height)/2)/zoom
-    const flight=card.animate([{transform:'none'},{transform:'translate('+dx+'px,'+dy+'px) rotate(7deg) scale(.056)',opacity:.45}],
-      {duration:645/speed,easing:'cubic-bezier(.6,.01,.35,.98)',fill:'forwards'})
-    try{await wait(v,650)}finally{flight.cancel()}
-    check(v)
-    slot.classList.remove('collect');void slot.offsetWidth;slot.classList.add('collect')
+    if(slot){
+      const a=card.getBoundingClientRect(),b=slot.getBoundingClientRect()
+      const zoom=$('stage').getBoundingClientRect().width/1920
+      const dx=(b.x-a.x+(b.width-a.width)/2)/zoom,dy=(b.y-a.y+(b.height-a.height)/2)/zoom
+      const flight=card.animate([{transform:'none'},{transform:'translate('+dx+'px,'+dy+'px) rotate(7deg) scale(.056)',opacity:.45}],
+        {duration:645/speed,easing:'cubic-bezier(.6,.01,.35,.98)',fill:'forwards'})
+      try{await wait(v,650)}finally{flight.cancel()}
+      check(v)
+      slot.classList.remove('collect');void slot.offsetWidth;slot.classList.add('collect')
+    }
   }
   play('choice')
   $('card').hidden=true
 }
 
-function gestureFeedback(v,{marker,checks}){
-  if(!marker)return
-  const percent=checks?.[0]||0
+function palmFrom(packet){
+  let pts=packet?.hand||packet?.points
+  if(!Array.isArray(pts)||!pts.length)return null
+  if(!Array.isArray(pts[0]))return null
+  const [w,h]=packet.size||packet.frame||[640,480]
+  if(pts.some(([x,y])=>x>1.5||y>1.5))pts=pts.map(([x,y])=>[x/w,y/h])
+  judge.hand(pts)
+  const ids=pts.length>=21?[0,5,9,13,17]:pts.map((_,i)=>i)
+  const x=ids.reduce((s,i)=>s+pts[i][0],0)/ids.length, y=ids.reduce((s,i)=>s+pts[i][1],0)/ids.length
+  // The visitor sees a mirror, so screen x is the camera's x flipped.
+  return {x:(1-x)*1920,y:y*1200}
+}
+function gestureFeedback(v,packet,done=false){
+  const {marker,checks}=packet
+  if(!marker&&!done)return
+  const palm=palmFrom(packet)
+  if(palm)v.palm=palm
+  const percent=done?100:Math.min(99,checks?.[0]||0)
   $('progressRing').setAttribute('stroke-dashoffset',100-percent)
-  $('gestureHint').textContent=percent>=100?'收到啦！':percent?'看见你的手啦 · 再保持 '+Math.ceil((100-percent)*.03)+' 秒':
-    ({present:'看见手啦，试试上面的动作',hold:'保持住，数完就好',closer:'手掌朝镜头推近一点',reverse:'向左再向右挥回来'})[marker]||'请一位朋友举手，让整只手入镜'
+  $('action').classList.toggle('done',done)
+  // Success copy appears only after the sensor confirms, never at 95 %.
+  $('gestureHint').textContent=done?'收到啦！':percent?'看见你的手啦 · 再保持 '+Math.max(1,Math.ceil((100-percent)*.03))+' 秒':
+    ({present:'看见手啦，跟着我做',hold:'保持住，数完就好',closer:'手掌朝镜头推近一点',reverse:'向左再向右挥回来'})[marker]||'请一位朋友举手，让整只手入镜'
   if(!v.demo)source(label()+' · 识别手势',true)
 }
 async function gesture(v){
   const p=v.person
-  if(v.noCamera)return
+  if(v.noCamera||group.noCamera)return
   await say(v,'story',2,p.lines['action.story'])
   $('gesture').innerHTML=target(p.key)
   $('prompt').textContent=p.prompt
   $('gestureHint').textContent=v.demo?'正在模拟游客动作':'镜头准备中'
+  $('action').classList.remove('done')
   if(!v.demo)source(label()+' · 准备识别手势')
   enter('action',2)
   writeLine(v,p.lines.action)
@@ -486,15 +558,34 @@ async function gesture(v){
   check(v)
   const done=v.demo&&result.event!=='skip'?await request(v,'gesture'):result
   check(v)
-  if(done.event==='done')gestureFeedback(v,{marker:'hold',checks:[100]})
+  if(done.event==='done'){
+    gestureFeedback(v,{marker:'hold'},true)
+    play('choice')
+    await wait(v,700)
+  }
   const remaining=dwell(p.lines.action)-(performance.now()-started)*speed
-  if(remaining>0&&done.event!=='skip')await wait(v,remaining,true)
+  if(remaining>0&&done.event!=='skip'&&done.event!=='done')await wait(v,remaining,true)
   source(v.demo?label():'识别结束 · 不保存画面')
   if(done.event==='done'){
     play('reward')
-    await say(v,'reward',2)
+    enter('reward',2)
+    v.show=rewardShow(p.key,{speed,target:v.palm,lit:litArt,play})
+    writeLine(v,p.lines.reward)
+    try{
+      // Each resident's finale runs 3–4 s; the line rides on top of it.
+      await wait(v,Math.max(3900,dwell(p.lines.reward)),true)
+    }finally{
+      if(p.key!=='wind'){v.show?.stop();v.show=null}
+    }
+    actors?.mood('happy')
     await say(v,'encore',2)
-  }else await say(v,'miss',2,p.lines['action.miss'])
+    if(v.show){v.show.stop();v.show=null;dimSkyline()}
+  }else{
+    // Only the sage's miss has a prop beat: "还好是云做的墙".
+    if(p.key==='taoist')v.show=rewardShow(p.key,{speed,play})
+    try{await say(v,'miss',2,p.lines['action.miss'])}
+    finally{v.show?.stop();v.show=null}
+  }
 }
 
 function gauges(values=[]){
@@ -522,9 +613,9 @@ function pauseMirror(v,connection){
   v.studio.reset()
   v.poseStart=0;v.lastFrame=0;v.lastNumber=null
   $('countdown').textContent=''
-  $('hint').textContent=connection?'画面已暂停，恢复后重新倒数':'站位变了，请重新确认'
+  $('hint').textContent=connection?'画面停了一下，回来后重新倒数':'站位变了，请重新确认'
   enter('offer',3)
-  source(label()+' · 倒计时已暂停',true)
+  source(label()+' · 倒计时先停一下',true)
 }
 function photoTick(v,now){
   if(!v.poseStart){
@@ -558,7 +649,7 @@ async function booth(v,packet,active){
   if(marker!=='live'||!checks?.length||checks.some(x=>x!==100)){
     pauseMirror(v,marker==='paused');gauges(checks)
     $('hint').textContent=({center:'请站在镜头中央，靠近一点',crowd:'最多三位，请旁观的朋友移到画面外',
-      paused:'画面已暂停，请稍候',consenting:'每个人在脸旁比 V 三秒'})[marker]||'愿意合影的每一位，在脸旁比 V'
+      paused:'画面停了一下，请稍候',consenting:'每个人在脸旁比 V 三秒'})[marker]||'愿意合影的每一位，在脸旁比 V'
     return
   }
   if(!jpeg)return
@@ -575,7 +666,7 @@ async function booth(v,packet,active){
 }
 
 async function photo(v){
-  if(v.declined||v.photoStarted)return
+  if(v.declined||group.noPhoto||group.noCamera||v.photoStarted)return
   v.photoStarted=true
   try{
     const view=await studio(v.person,$('viewfinder'),actors,v.demo)
@@ -584,12 +675,13 @@ async function photo(v){
       $('studioCaption').textContent='正在等待画面'
       source('本机镜像预览 · 未拍照',true)
     }
+    actors?.mood('happy')
     await say(v,'invite',3,v.arrival.from?'一起合个影吧？':v.person.lines.invite)
     const art=v.demo?await picture('/scenes/rehearsal.png'):null
     check(v)
     enter('offer',3)
     $('hint').textContent=v.demo?'模拟三人比 V 确认':'请站在镜头中央，旁观者请留在画面外'
-    source(v.demo?label():'正在等待每个人同意',!v.demo)
+    source(v.demo?label():'等每个人比 V 同意',!v.demo)
     let result
     if(v.demo){
       const confirm=await step(v,3700,{skip:'skip',tick:ms=>gauges([0,1,2].map(i=>Math.max(0,Math.min(100,Math.round((ms-i*220)/30)))))})
@@ -606,8 +698,8 @@ async function photo(v){
     v.camera?.close();v.camera=null
     play('shutter')
     enter('postcard',3)
-    source(v.demo?'彩排示意 · 无采集':'合影仅本次可见')
-    $('studioCaption').textContent=v.demo?'相遇在青岛':'可用手机拍下合影 · 16 秒后清除画面'
+    source(v.demo?'彩排示意 · 无采集':'明信片只在这块屏幕上 · 不保存')
+    $('studioCaption').textContent='用手机拍下这张明信片吧'
     await wait(v,v.demo?4600:16000,true)
   }catch(e){
     check(v)
@@ -616,7 +708,6 @@ async function photo(v){
     if(visit===v){
       clearTimeout(v.frameExpiry)
       v.studio?.dispose();v.studio=null
-      $('photoSave').onclick=null
       $('countdown').textContent=''
       $('mirror').hidden=true
       body.removeAttribute('data-arranging')
@@ -624,7 +715,6 @@ async function photo(v){
     }
   }
 }
-
 
 async function finish(v){
   v.camera?.close();v.camera=null
@@ -635,25 +725,31 @@ async function finish(v){
   group.stamps[v.person.key]=result.stamp
   group.next=result.next
   v.sealed=true
+  actors?.mood('happy')
   enter('stamp',4)
   album(station,group)
   travelPage(v.person,group)
   source('电子手账 · 不含照片')
   play('page')
   const first=await wait(v,motion.matches?50:1110,true)
-  if(first.event!=='skip'){
-    play('stamp')
-    await wait(v,22500,true)
-  }
+  check(v)
+  if(first.event!=='skip')play('stamp')
+  await wait(v,motion.matches?50:650)
+  // The code grows by itself so a phone can read it; this beat is not skippable.
+  zoomCode(true)
+  await wait(v,6000)
+  check(v)
+  zoomCode(false)
+  await wait(v,motion.matches?2500:5600,true)
   if(result.finale){
     source(label())
-    await say(v,'last',4,v.person.lines.finale)
+    await say(v,'last',5,v.person.lines.finale)
     await ending(v)
     return
   }
   source(label())
-  await say(v,'refer',4,v.person.lines['refer.'+result.next])
-  await say(v,'goodbye',4)
+  await say(v,'refer',5,v.person.lines['refer.'+result.next])
+  await say(v,'goodbye',5)
   facade(station,group)
   enter('return')
   await wait(v,motion.matches?160:1860)
@@ -664,11 +760,12 @@ async function ending(v){
   $('land').src=worldPath('desk')
   enter('finale')
   album(station,group)
-  finale(station,group,speed)
+  await finale(station,group,speed)
+  check(v)
   let stamps=0
-  source('已集齐 · 本组足迹 1 分钟后清空')
+  source('四位住客都见过啦 · 谢谢你们来串门')
   await step(v,60000,{skip:'skip',tick:ms=>{
-    if(stamps<4&&ms>1130+stamps*860){play('stamp');stamps++}
+    if(stamps<group.met.length&&ms>1400+stamps*1150){play('stamp');stamps++}
   }})
   check(v)
   reset()
@@ -678,6 +775,8 @@ async function cycle(instant=false,resume=null){
   stop()
   if(document.hidden||document.querySelector('dialog[open]'))return
   const v=visit={id:crypto.randomUUID(),session:group.id,demo:station.mode==='demo',round:0,...resume,controller:new AbortController()}
+  v.noCamera||=group.noCamera
+  v.declined||=group.noPhoto
   try{
     if(group.met.length===station.ring.length)return await ending(v)
     if(!v.arrival)v.arrival=await door(v,instant)
@@ -695,7 +794,7 @@ async function cycle(instant=false,resume=null){
   }catch(e){
     if(visit!==v||e===cancelled)return
     console.warn('展台自动恢复',e?.name)
-    stop();enter('paused');source('正在重新连接本机服务')
+    stop();enter('paused');source('稍等一下，马上回来')
     await new Promise(resolve=>setTimeout(resolve,2200))
     if(!visit&&v.session===group.id)reset()
   }
@@ -706,11 +805,15 @@ function suspend(){
   if(!v)return
   // Resume the same stop, excluding transcripts, pixels and partial consent.
   if(v.arrival&&!v.sealed){
-    const {id,arrival,round,declined,noCamera,photoStarted,introduced,party}=v
-    paused={id,arrival,round,declined,noCamera,photoStarted,introduced,party}
+    const {id,arrival,round,declined,noCamera,photoStarted,introduced,party,knockedBack}=v
+    paused={id,arrival,round,declined,noCamera,photoStarted,introduced,party,knockedBack}
+  }else if(!v.arrival&&!v.sealed){
+    // A knock may already be on its way to the server. Keep the visit id so the
+    // resident it reserved is the one who opens the door after the pause.
+    paused={id:v.id}
   }
   stop()
-  enter('paused');source('展台暂停 · 未采集')
+  enter('paused');source('先歇一会儿 · 镜头和麦克风已关闭')
 }
 function resume(){
   if(document.hidden||document.querySelector('dialog[open]')||visit||!station)return
@@ -733,11 +836,6 @@ function modal(id){
 $('stageTouch').onclick=knock
 $('album').onclick=()=>modal('book')
 $('volume').onclick=toggleSound
-$('notebook').onclick=event=>{
-  if(!event.target.closest('.qrrow button'))return
-  const open=$('notebook').classList.toggle('zoomCode')
-  event.target.closest('button').setAttribute('aria-expanded',String(open))
-}
 $('action').onclick=()=>visit?.send?.('skip')
 $('card').onclick=e=>{if(e.target.closest('#collect'))visit?.send?.('collect')}
 for(const [i,button] of [...$('choices').children].entries())button.onclick=()=>visit?.send?.(i)
@@ -755,6 +853,8 @@ addEventListener('keydown',event=>{
     else reset()
     return
   }
+  // The judges' layer sits on top and never touches the visitors' flow.
+  if(key==='f2'){event.preventDefault();judge.toggle();return}
   if(dialog||document.hidden)return
   if(key==='f1'){event.preventDefault();modal('help')}
   else if(key==='m')toggleSound()
@@ -810,6 +910,11 @@ async function boot(){
   for(const key of station.ring){
     picture(worldPath(key)).catch(()=>{})
     picture(portraitPath(key)).catch(()=>{})
+  }
+  // Optional painted night skyline for the wind's reward; otherwise windows light procedurally.
+  for(const path of ['/art/v7/wind-lit.webp','/art/v7/wind-lights.png']){
+    if(litArt)break
+    await picture(path).then(()=>{litArt=path}).catch(()=>{})
   }
   if(actors&&nextKey)actors.warm(nextKey).catch(()=>{})
 }

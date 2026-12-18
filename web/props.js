@@ -1,11 +1,16 @@
-// Small stage props share the character's lights, projection and depth buffer.
+// Stage props share the character's lights, grade, projection and depth buffer.
 import * as T from './vendor/scene.js'
 const clamp=x=>Math.max(0,Math.min(1,x))
 const smooth=x=>(x=clamp(x),x*x*(3-2*x))
 const {sin,cos,PI}=Math
-function add(parent,geo,color,x=0,y=0,z=0,shine=.46){
-  const material=new T.MeshStandardMaterial({color,roughness:shine,metalness:.02})
-  const part=new T.Mesh(geo,material)
+let shade=()=>{}
+function material(color,rough=.46,extra={}){
+  const m=new T.MeshStandardMaterial({color,roughness:rough,metalness:.02,...extra})
+  shade(m)
+  return m
+}
+function add(parent,geo,color,x=0,y=0,z=0,rough=.46,extra){
+  const part=new T.Mesh(geo,color.isMaterial?color:material(color,rough,extra))
   part.position.set(x,y,z)
   parent.add(part)
   return part
@@ -15,6 +20,8 @@ function oval(parent,radii,color,...position){
   part.scale.set(...radii)
   return part
 }
+
+// Lunch for the sage: falls from above the cloud wall and settles into his arms, in frame.
 function fish(root){
   const body=new T.Group(),tail=new T.Group()
   root.add(body);body.add(tail)
@@ -26,6 +33,10 @@ function fish(root){
   oval(body,[.15,.089,.082],0xff9327,0,0,0,.3)
   oval(body,[.118,.045,.066],0xffdb85,-.005,-.047,0,.3)
   oval(body,[.06,.028,.014],0xff6324,.022,.079,0,.46).rotation.z=.13
+  for(let i=0;i<5;i++){
+    const scale=add(body,new T.TorusGeometry(.03,.004,8,20,PI),0xffc06a,.02+i*.028-.06,.01,.07,.5)
+    scale.rotation.set(0,0,PI/2)
+  }
   for(const d of [1,-1]){
     const fin=oval(body,[.052,.024,.012],0xff6a21,.041,-.006,d*.075)
     fin.rotation.z=-.49
@@ -36,75 +47,152 @@ function fish(root){
   const mouth=add(body,new T.TorusGeometry(.013,.005,12,28),0xdf450f,-.137,-.01,.023)
   mouth.rotation.y=-1.22
   return (phase,elapsed,still)=>{
-    const p=clamp((elapsed-.27)/2.05)
-    body.visible=phase==='reward'&&(still||p>0&&p<1)
+    const holding=phase==='encore'
+    body.visible=still?phase==='reward':(phase==='reward'&&elapsed>1.75)||holding
     if(!body.visible)return
-    const t=still ? .35:p
-    tail.rotation.y=sin(t*39)*.64
-    body.rotation.set(.19*sin(t*18),-.5+.41*sin(5*t),-.3+1.43*t*t)
-    body.position.set(-.36+.105*t-.07*sin(t*5),.45+.231*sin(PI*t)-.92*t**3,.92)
-    body.scale.setScalar(smooth(t/.17)*(.85+.35*t))
+    const p=holding||still?1:clamp((elapsed-1.75)/.95)
+    const land=smooth(p)
+    // From just under the top of frame, a spinning arc down into the sleeves at chest height.
+    body.position.set(.2-.17*land+.04*sin(PI*p),1.02-.6*land+.08*sin(PI*p),.62)
+    body.rotation.set(.2*sin(elapsed*2),-.5+.3*sin(3*p),-.3+PI*2*(1-land)+.1*sin(elapsed*4))
+    tail.rotation.y=sin(elapsed*(p<1?28:9))*(p<1?.6:.35)
+    body.scale.setScalar(.85*smooth(p*5))
   }
 }
 
-function fritter(root) {
-  const pair=new T.Group()
-  root.add(pair)
+// A fritter piece in the gull's beak from the snatch until it lands and gulps.
+function fritter(root,source) {
+  const beak=source.getObjectByName('tripo_part_9')
+  const piece=new T.Group()
+  root.add(piece)
+  const dough=material(0xe28a22,.72)
+  const pale=material(0xf6b548,.68)
   for(const side of [-1,1]){
-    const stick=add(pair,new T.CapsuleGeometry(.045,.295,10,25),side===1?0xea8b1b:0xf89f24,side*.038,0,0,.72)
+    const stick=add(piece,new T.CapsuleGeometry(.032,.22,10,24),side===1?dough:pale,side*.028,0,0)
     const attr=stick.geometry.attributes.position
     for(let i=0;i<attr.count;i++){
       const x=attr.getX(i), y=attr.getY(i), z=attr.getZ(i)
-      const bump=.034*sin(y*130+x*221)+.028*sin(z*132+y*210)
+      const bump=.07*sin(y*90+x*140)+.05*sin(z*120+y*170)
       attr.setXYZ(i,x*(1+bump),y,z*(1+bump))
     }
     stick.geometry.computeVertexNormals()
-    for(let i=1;i<=24;i++){
-      const x=.032*sin(i*57),y=.159*cos(i*2.08),z=Math.sqrt(.046**2-x*x)
-      oval(stick,[.003,.005,.002],0xffdc79,x,y,z)
+    for(let i=1;i<=14;i++)oval(stick,[.003,.0045,.002],0xfff0c0,.024*sin(i*57),.1*cos(i*2.08),.028)
+  }
+  const at=new T.Vector3(), tip=new T.Vector3()
+  if(beak){beak.geometry.computeBoundingBox();beak.geometry.boundingBox.getCenter(tip)}
+  return (phase,elapsed,still)=>{
+    piece.visible=!!beak&&!still&&phase==='reward'&&elapsed>1.62&&elapsed<3.35
+    if(!piece.visible)return
+    beak.localToWorld(at.copy(tip))
+    piece.position.copy(at).add(new T.Vector3(0,-.015,.06))
+    piece.rotation.set(.2,.1,PI/2+.25*sin(elapsed*9))
+    piece.scale.setScalar(smooth((elapsed-1.62)/.12)*(1-smooth((elapsed-3.1)/.25)))
+  }
+}
+
+function label(){
+  const c=document.createElement('canvas')
+  c.width=1024;c.height=192
+  const g=c.getContext('2d')
+  g.fillStyle='#fff5dc';g.fillRect(0,0,1024,192)
+  g.fillStyle='#c4352a';g.fillRect(0,0,1024,22);g.fillRect(0,170,1024,22)
+  g.fillStyle='#1d6b45';g.fillRect(0,26,1024,6);g.fillRect(0,160,1024,6)
+  // The label wraps the whole bottle; the front quarter faces the camera.
+  for(const x of [256,768]){
+    g.fillStyle='#b72f24';g.font='900 84px "Noto Serif SC",SimSun,serif';g.textAlign='center';g.textBaseline='middle'
+    g.fillText('麦芽汽水',x,100)
+    g.strokeStyle='#d99a2a';g.lineWidth=5
+    for(const s of [-1,1]){
+      g.beginPath();g.moveTo(x+s*215,128);g.quadraticCurveTo(x+s*230,78,x+s*218,48);g.stroke()
+      for(let i=0;i<4;i++){g.beginPath();g.ellipse(x+s*(222-i*2),118-i*20,6,11,s*.5,0,7);g.fillStyle='#e3a634';g.fill()}
     }
   }
-  return (phase,elapsed,still)=>{
-    const p=clamp((elapsed-.19)/1.92)
-    pair.visible=phase==='reward'&&(still||p>0&&p<1)
-    if(!pair.visible)return
-    const t=still ? .48:p
-    // A small piece arcs into the wing, then disappears into the held fritter.
-    pair.position.set(.51-.364*t,.18+.3*t+.31*sin(PI*t),.98-.6*t)
-    pair.rotation.set(-.15-.33*t,.3+.54*sin(6*t),-.8+2.65*sin(PI*t))
-    pair.scale.setScalar(.68*smooth(t/.18)*(1-smooth((t-.76)/.24)))
+  const t=new T.CanvasTexture(c)
+  t.colorSpace=T.SRGBColorSpace
+  t.anisotropy=8
+  return t
+}
+
+// A green glass malt-soda bottle: lathe glass, amber soda, wrapped label, crimped cap.
+function bottle(){
+  const group=new T.Group()
+  const outline=[[0,0],[.043,0],[.048,.008],[.049,.13],[.046,.152],[.03,.185],[.019,.205],[.0175,.245],[.021,.25],[.021,.258],[.016,.262],[0,.262]]
+  const glass=new T.MeshStandardMaterial({color:0x2f9a5c,roughness:.08,metalness:0,transparent:true,opacity:.58,
+    emissive:0x0c3a22,emissiveIntensity:.35,depthWrite:false})
+  shade(glass)
+  const lathe=new T.LatheGeometry(outline.map(([r,y])=>new T.Vector2(r,y)),40)
+  const shell=new T.Mesh(lathe,glass);shell.renderOrder=3;group.add(shell)
+  const soda=new T.LatheGeometry([[0,.006],[.042,.006],[.044,.13],[.04,.15],[.026,.18],[0,.18]].map(([r,y])=>new T.Vector2(r,y)),32)
+  group.add(new T.Mesh(soda,material(0xb8651d,.3,{emissive:0x3a1404,emissiveIntensity:.4})))
+  const band=new T.Mesh(new T.CylinderGeometry(.0505,.0505,.072,48,1,true),new T.MeshStandardMaterial({map:label(),roughness:.55}))
+  shade(band.material)
+  band.position.y=.078;band.rotation.y=-PI/2;group.add(band)
+  const cap=add(group,new T.CylinderGeometry(.0225,.0225,.014,24),0xd6a531,0,.267,0,.28,{metalness:.55})
+  for(let i=0;i<12;i++){
+    const crimp=add(cap,new T.BoxGeometry(.006,.016,.006),0xb8861d,.023*cos(i/12*2*PI),0,.023*sin(i/12*2*PI),.3,{metalness:.5})
+    crimp.rotation.y=-i/12*2*PI
+  }
+  const shine=add(group,new T.PlaneGeometry(.008,.1),0xffffff,-.03,.1,.044,.1,{transparent:true,opacity:.45,emissive:0xffffff,emissiveIntensity:.6})
+  shine.renderOrder=4
+  return group
+}
+
+function foam(parent){
+  const puffs=[]
+  for(let i=0;i<14;i++){
+    const p=oval(parent,[1,1,1],0xfffaf0,0,0,0,.9)
+    p.userData={a:i*2.4,r:.008+(i%4)*.004,drip:i%3===0}
+    puffs.push(p)
+  }
+  return (amount,t)=>{
+    for(const p of puffs){
+      const {a,r,drip}=p.userData
+      const grow=clamp(amount*1.6-a*.03)
+      p.visible=grow>0
+      if(!p.visible)continue
+      const s=r*(1+.9*grow)
+      const fall=drip?clamp(amount*1.4-.3)*.12:0
+      p.position.set(.014*cos(a)*(1+grow),.27+.02*grow+.012*sin(a*3)-fall,.014*sin(a)*(1+grow))
+      p.scale.setScalar(s*(1+.08*sin(t*9+a)))
+    }
   }
 }
 
 function toast(root,source){
   const hand=source.getObjectByName('R_Hand')
-  const cup=new T.Group()
-  root.add(cup)
-  add(cup,new T.CylinderGeometry(.073,.057,.176,32),0xf9b13f)
-  for(const y of [-.081,.086]){
-    const rim=add(cup,new T.TorusGeometry(y>0?.073:.058,.008,10,36),0xfff0c7,0,y)
-    rim.rotation.x=PI/2
-  }
-  const straw=add(cup,new T.CylinderGeometry(.008,.008,.12,12),0x178768,-.038,.133,0)
-  straw.rotation.z=.28
-  for(let i=0;i<7;i++){
-    oval(cup,[.024,.017,.023],0xfff3cf,.05*sin(i),.09+.009*sin(i*12),.047*cos(i))
-  }
-  const handle=add(cup,new T.TorusGeometry(.045,.011,12,30),0xffe5ab,.073,.006,0)
-  handle.scale.x=.89
+  const mine=bottle(), theirs=bottle()
+  root.add(mine);root.add(theirs)
+  const froth=[foam(mine),foam(theirs)]
+  const at=new T.Vector3()
   return (phase,elapsed,still)=>{
-    const t=still?.8:elapsed
-    cup.visible=!!hand&&(phase==='reward'||phase==='miss')&&t<2.08
-    if(!cup.visible)return
-    hand.getWorldPosition(cup.position)
-    cup.position.add(new T.Vector3(-.115,.041,.052))
-    cup.rotation.z=-.18*sin(t*3.8)
-    cup.scale.setScalar(smooth(t/.32)*(1-smooth((t-1.55)/.53)))
+    const t=still?1.6:elapsed
+    const active=!!hand&&(phase==='reward'||phase==='miss'||phase==='action')
+    mine.visible=active&&(phase!=='reward'||t<3.9)
+    theirs.visible=active&&phase==='reward'&&t>.25&&t<3.6
+    if(!mine.visible)return
+    hand.getWorldPosition(at)
+    mine.position.copy(at).add(new T.Vector3(-.04,-.075,.075))
+    const clink=phase==='reward'?smooth((t-.45)/.5):0
+    const hit=phase==='reward'?Math.exp(-(((t-1)*7)**2)):0
+    mine.rotation.set(.05,.4,-.08+.4*clink+.12*hit*sin(t*40))
+    mine.scale.setScalar(phase==='action'?1.1:1.2*smooth(t/.3))
+    froth[0](phase==='reward'?clamp((t-1)/1.2):0,t)
+    if(theirs.visible){
+      // The visitor's bottle swings in from the right and meets ours at the shoulder.
+      const meet=mine.position.clone().add(new T.Vector3(-.15,.03,.03))
+      const from=new T.Vector3(-.8,.12,.45)
+      theirs.position.lerpVectors(from,meet,smooth((t-.25)/.75))
+      theirs.position.y+=.05*sin(PI*clamp((t-.25)/.75))
+      theirs.rotation.set(.05,-.4,-.5*clink-.12*hit*sin(t*40))
+      theirs.scale.setScalar(1.2*smooth((t-.25)/.25)*(1-smooth((t-3.3)/.3)))
+      froth[1](clamp((t-1.05)/1.2),t)
+    }
   }
 }
 
-export function props(scene,key,source){
-  const action=key==='gull'?fritter(scene):key==='taoist'?fish(scene):key==='brewer'?toast(scene,source):null
+export function props(scene,key,source,look){
+  shade=look?m=>look.patch(m,key+':prop'):()=>{}
+  const action=key==='gull'?fritter(scene,source):key==='taoist'?fish(scene):key==='brewer'?toast(scene,source):null
   return (phase,t,still)=>{
     action?.(phase,t,still)
   }

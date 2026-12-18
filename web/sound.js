@@ -80,6 +80,15 @@ export function sound(event,key){
         noise(2.1,.26,740);motifs.wind.forEach((f,i)=>bell(f,.12*i))
       }
       break
+    case 'knockback':
+      // The brass knocker answers: lower, rounder, with a metallic ring.
+      noise(.09,.5,620)
+      tone(150,0,.3,.5,92,'sine',.002)
+      tone(612,.01,.5,.05,598,'triangle',.004);tone(1290,.012,.36,.025)
+      break
+    case 'snatch': noise(.22,.2,2400);tone(900,0,.18,.06,1500);break
+    case 'crack': noise(.5,.42,520);tone(120,.02,.4,.2,60,'triangle',.005);break
+    case 'clink': bell(1760,0,.11);bell(2349,.012,.07);noise(.05,.2,4200);break
     case 'stamp': noise(.18,.51,640);tone(175,0,.24,.36,83,'sine',.004);bell(1175,.29,.074);break
     case 'page': noise(.26,.32,1830);bell(987,.15);bell(1318,.32);break
     case 'countdown': tone(760,.01,.22,.059);break
