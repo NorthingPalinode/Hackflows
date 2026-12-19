@@ -4,7 +4,7 @@ const closing=/^[，。！？、；：”’）》」』…—～,.!?;:)]+$/u, o
 const particle=/^[吧啦呀呢吗哦了啊嘛哟喽][，。！？、…!?”’]*$/u
 
 // Names and key phrases resident lines lean on. Never split, highlighted when spoken.
-export const emphasis=/金顶小亭子|蓝毛|老厂房|五月的风|五四运动|五四广场|海豹道士|小青岛|红色的风|十多万只|国家一级保护动物|斑海豹|穿墙术|崂山云签|琴岛|麦芽汽水|麦浪金章|栈桥飞羽|五月风笺|豆沙包|油条|八大关|奥帆中心|红嘴鸥|回澜阁|巨峰|啤酒节|蛤蜊|嘎啦|登州路|栈桥|崂山/g
+export const emphasis=/\d[\d.]*\s?(?:多万只|万只|多只|米多|米|多岁|岁|年)|金顶小亭子|蓝毛|老厂房|五月的风|五四运动|五四广场|海豹道士|小青岛|红色的风|十多万只|国家一级保护动物|斑海豹|穿墙术|崂山云签|琴岛|麦芽汽水|麦浪金章|栈桥飞羽|五月风笺|豆沙包|油条|八大关|奥帆中心|红嘴鸥|回澜阁|巨峰|啤酒节|蛤蜊|嘎啦|登州路|栈桥|崂山/g
 
 // Straight quotes become paired curly quotes; Chinese text never shows typewriter quotes.
 export function curly(text=''){
@@ -22,19 +22,41 @@ export function words(text,keep=emphasis){
   }
   parts.push(...split(text.slice(at)))
   const out=[]
-  let carry=''
+  let carry='', quote=null
   for(const part of parts){
+    // A short quoted name ("琴屿飘灯") stays one unit, quotes included.
+    if(quote!=null){
+      quote+=part
+      if(part.includes('”')){out.push(quote);quote=null}
+      continue
+    }
+    // A space between Chinese and a number becomes a hard space on the word before,
+    // so it never collapses away inside an unbreakable block.
+    if(/^\s+$/.test(part)){
+      if(out.length)out[out.length-1]+='\u00a0'
+      continue
+    }
     // Punctuation and sentence-final particles never start a line on their own.
     if((closing.test(part)||particle.test(part))&&out.length)out[out.length-1]+=part
+    else if(opening.test(part)&&part.endsWith('“')){quote=carry+part;carry=''}
     else if(opening.test(part))carry+=part
     else{out.push(carry+part);carry=''}
   }
+  if(quote!=null)out.push(quote)
   if(carry)out.push(carry)
-  // Keep short numbers with their units: "30 米", "1906 年".
-  for(let i=out.length-2;i>=0;i--){
-    if(/^\s+$/.test(out[i+1])&&i+2<out.length&&/\d$/.test(out[i])){out.splice(i,3,out[i]+' '+out[i+2])}
+  // Long quotations still break between words; only short names are held together.
+  const fixed=[]
+  for(const w of out){
+    if(w.startsWith('“')&&Array.from(w).length>10){
+      const inner=split(w.slice(1))
+      fixed.push('“'+inner[0],...inner.slice(1))
+    }else fixed.push(w)
   }
-  return out
+  // Keep numbers with their units: "30 米", "1906 年".
+  for(let i=fixed.length-2;i>=0;i--){
+    if(/\d\u00a0$/.test(fixed[i]))fixed.splice(i,2,fixed[i]+fixed[i+1])
+  }
+  return fixed
 }
 
 const escape=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c])

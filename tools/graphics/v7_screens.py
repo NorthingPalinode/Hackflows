@@ -9,6 +9,8 @@ OUT = Path(__file__).resolve().parents[2] / "design" / "screens" / "v7"
 URL = "http://127.0.0.1:8765/"
 VIEW = {"width": 1707, "height": 1067}
 SPEED = 3
+# Milliseconds into each reward to catch its peak: snatch, lights, burst, clink.
+REWARD = {"gull": 560, "wind": 1050, "taoist": 440, "brewer": 450}
 
 
 def capture(page):
@@ -42,6 +44,17 @@ def capture(page):
         page.wait_for_selector('#actor[data-render="3d"]')
         shot(name, 270)
 
+    def freeze(at):
+        # Hold every running animation at one point of the reward so the still is
+        # representative; capture latency would otherwise pick a random frame.
+        page.evaluate("""at=>{for(const a of document.getAnimations()){
+            const d=a.effect.getComputedTiming().duration, el=a.effect.target
+            if(!(d>0)||!el?.closest?.("#world"))continue
+            a.pause(); a.currentTime=Math.min(d*.999,d*at)}}""", at)
+
+    def thaw():
+        page.evaluate("for(const a of document.getAnimations())if(a.playState==='paused')a.play()")
+
     def skip():
         page.keyboard.press("Space")
 
@@ -59,12 +72,15 @@ def capture(page):
     phase("fact", "gull", " #card[data-card='gull-2']")
     shot("06-island", 535)
     phase("fact", "gull", " #card[data-card='gull-3']")
-    page.locator("#line").filter(has_text="一九九四").wait_for()
+    page.wait_for_selector("#card:not([hidden])")
     line("07-fact")
     phase("action")
     shot("08-action", 1060)
     phase("reward")
-    shot("21-gull-reward", 270)
+    page.wait_for_timeout(120)
+    freeze(.5)
+    shot("21-gull-reward")
+    thaw()
     phase("offer")
     shot("09-consent", 580)
     phase("countdown")
@@ -88,14 +104,22 @@ def capture(page):
             phase("ask", key)
             skip()
             phase("listen", key)
+            if key == "wind" and r == 0:
+                page.keyboard.press("F2")
             page.keyboard.press("ArrowLeft")
             phase("answer", key)
+            if key == "wind" and r == 0:
+                line("26-judge")
+                page.keyboard.press("F2")
             if (key, r) in (("taoist", 0), ("brewer", 1)):
                 line(f"{number}-{key}")
             skip()
             phase("fact", key)
             if key == "wind" and r == 2:
                 line("15-wind-sea")
+            if key == "brewer" and r == 2:
+                page.wait_for_selector("#card:not([hidden])")
+                shot("27-brewer-card", 700)
             page.locator("#collect").click()
         phase("story", key)
         skip()
@@ -103,7 +127,7 @@ def capture(page):
         if key == "taoist":
             shot("18-push", 950)
         phase("reward", key)
-        shot(f"{number+7}-{key}-reward", 306)
+        shot(f"{number+7}-{key}-reward", REWARD[key])
         if page.locator("body").get_attribute("data-phase") == "reward":
             skip()
         phase("encore", key)
@@ -115,6 +139,11 @@ def capture(page):
         phase("stamp", key)
         if key == "brewer":
             shot("19-brewer-stamp", 660)
+        if key == "taoist":
+            # The travel card itself, once the code has shrunk back after its six seconds.
+            page.wait_for_selector("#notebook.zoomCode")
+            page.wait_for_selector("#notebook:not(.zoomCode)")
+            shot("28-taoist-stamp", 400)
         skip()
         if key != "brewer":
             phase("refer", key)
@@ -123,16 +152,26 @@ def capture(page):
             skip()
     phase("finale")
     shot("20-finale", 1910)
+    # The door answers a hand knock at real speed: the knocker swings, the gap flashes.
+    page.goto(URL + "?mode=manual&ip=wind&speed=1", wait_until="domcontentloaded")
+    phase("door")
+    page.wait_for_timeout(600)
+    page.keyboard.press("Space")
+    page.wait_for_timeout(380)
+    page.keyboard.press("Space")
+    phase("knockback")
+    shot("25-knockback", 430)
     if errors:
         raise RuntimeError(errors)
     import zxingcpp
     for filename in ("11-stamp", "19-brewer-stamp", "20-finale"):
         with Image.open(OUT / (filename + ".png")) as image:
             code = zxingcpp.read_barcode(image)
-            assert code and code.text.startswith("叩门有礼 · 青岛"), filename
+            assert code and code.text.startswith("叩门有礼·青岛"), filename
+            assert len(code.text.encode()) <= 200, (filename, len(code.text.encode()))
             assert "http" not in code.text
             if filename == "20-finale":
-                assert all(person["stamp"]["gift"] in code.text for person in status["script"].values())
+                assert code.text.count("号线") >= 4, code.text
     print("Verified all three QR codes on the final 2560 x 1600 captures.", flush=True)
 
 

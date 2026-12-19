@@ -204,7 +204,12 @@ class BrowserTests(unittest.TestCase):
                           "pose", "countdown", "postcard", "stamp"):
                 self.assertIn(field, steps)
             self.assertEqual("refer" in steps, key != RING[-1])
-        self.assertEqual(self.observe("document.querySelectorAll('.stamps .imprint').length"), 4)
+        # The finale draws the group's own route: four numbered stops, in visiting order,
+        # and all twelve knowledge cards collected.
+        self.assertEqual(self.observe("[...document.querySelectorAll('.map .stop')].map(s=>s.dataset.key)"), RING)
+        self.assertEqual(self.observe("[...document.querySelectorAll('.map .stop .num')].map(s=>s.textContent)"),
+                         ["1", "2", "3", "4"])
+        self.assertEqual(self.observe("document.querySelectorAll('.cards12 figure.got').length"), 12)
         session = next(iter(self.server.station.sessions.values()))
         self.assertEqual(session.met, RING)
         self.assertEqual(len(session.cards), 12)
@@ -223,6 +228,8 @@ class BrowserTests(unittest.TestCase):
             if(kind.startsWith("webgl"))return null
             return original.call(this,kind,...options)
           }""")
+        # The booth laptop: 2560 × 1600 at 150 % is a 1707 × 1067 CSS viewport.
+        p.set_viewport_size({"width": 1707, "height": 1067})
         self.start("?mode=manual&ip=wind&speed=6")
         p.keyboard.press("Space")
         self.assertIn("再敲一下", p.locator("#caption").inner_text())
@@ -252,11 +259,15 @@ class BrowserTests(unittest.TestCase):
         self.assertNotIn("pose", [x[0] for x in p.evaluate("phases")])
         self.assertEqual([a["choice"] for a in self.actions if a["action"] == "talk"], [0, 2, 1])
         self.assertEqual(p.evaluate("document.getAnimations().length"), 0)
+        # After stamping, the code grows by itself (no touch screen at the booth), then settles.
+        self.observe_selector("#notebook.zoomCode .qrrow canvas")
         code = p.locator("#notebook canvas")
-        before = code.bounding_box()["width"]
-        code.click()
-        self.assertGreater(code.bounding_box()["width"], before * 2)
-        code.click()
+        zoomed = code.bounding_box()["width"]
+        self.assertGreaterEqual(int(code.get_attribute("data-pitch")), 4)
+        self.observe_selector("#notebook:not(.zoomCode) .qrrow canvas")
+        self.assertGreater(zoomed, code.bounding_box()["width"] * 2)
+        self.assertGreaterEqual(int(code.get_attribute("data-pitch")), 4)
+        self.assertNotIn("点", p.locator("#notebook .qrrow").inner_text())
         p.keyboard.press("b")
         p.locator("#book").wait_for()
         self.assertEqual(p.locator("#collection details").count(), 3)
@@ -297,18 +308,21 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator(".pane.next").count(), 0)
 
     def fast_dialogue(self):
-        # Keep camera deadlines and cancellation real. Advance only the text-only steps.
+        # Keep camera deadlines and cancellation real. Advance only the text-only steps:
+        # one skip per spoken beat, and one more once a knowledge card has slid in.
         self.page.add_init_script("""
           document.addEventListener('DOMContentLoaded',()=>{
-            new MutationObserver(()=>{
-              const phase=document.body.dataset.phase
-              if(['greeting','intro','ask','answer','fact','declined','story','reward','encore','invite','miss'].includes(phase)){
-                setTimeout(()=>{
-                  if(phase===document.body.dataset.phase)
-                    window.dispatchEvent(new KeyboardEvent('keydown',{key:' '}))
-                },90)
-              }
-            }).observe(document.body,{attributes:true,attributeFilter:['data-phase']})
+            const text=['greeting','relay','intro','ask','answer','fact','declined','story','reward','encore','invite','miss']
+            const skip=()=>{
+              const phase=document.body.dataset.phase, card=document.getElementById('card').hidden
+              if(!text.includes(phase))return
+              setTimeout(()=>{
+                if(phase===document.body.dataset.phase&&card===document.getElementById('card').hidden)
+                  window.dispatchEvent(new KeyboardEvent('keydown',{key:' '}))
+              },90)
+            }
+            new MutationObserver(skip).observe(document.body,{attributes:true,attributeFilter:['data-phase']})
+            new MutationObserver(skip).observe(document.getElementById('card'),{attributes:true,attributeFilter:['hidden']})
           })
         """)
 
@@ -491,6 +505,14 @@ class BrowserTests(unittest.TestCase):
         self.assertNotIn(first_sid, self.server.station.sessions)
         self.assertNotIn("现场字幕样本", p.locator("body").text_content())
         self.assertTrue(p.locator("#listening").is_hidden())
+
+    def test_lost_webgl_context_falls_back_to_portrait(self):
+        self.start("?ip=gull&speed=4")
+        self.phase("intro", key="gull")
+        self.observe_selector('#actor[data-render="3d"]')
+        self.observe("document.getElementById('model').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(),true")
+        self.observe_selector('#actor[data-render="portrait"]')
+        self.assertTrue(self.page.locator("#portrait").is_visible())
 
     def test_viewport_containment(self):
         self.start("?ip=taoist&speed=10")

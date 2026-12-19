@@ -1,5 +1,5 @@
 import qr from './vendor/qr.js'
-import { icon, seal, portraitPath, worldPath } from './graphics.js'
+import { icon, seal, portraitPath, plate } from './graphics.js'
 import { wrap, curly } from './text.js'
 const assets=new Map()
 
@@ -20,8 +20,14 @@ const GEO={gull:[120.318,36.062],wind:[120.384,36.061],taoist:[120.628,36.163],b
 const fields=[['where','去处','pin'],['how','怎么去','train'],['when','什么时候','cal'],['tip','小贴士','tip'],['walk','顺路走走','walk']]
 export const placeName=person=>curly(person.stamp.where||person.place).replace(/（[^）]*）/g,'').split(/[，,]/)[0].trim()
 
+// A long address becomes a short title plus a quieter second line.
+function placeTitle(person){
+  const name=placeName(person), [head,...rest]=name.split(/\s*·\s*/)
+  if(Array.from(name).length<=10||!rest.length)return `<h2>${wrap(name)}</h2>`
+  return `<h2>${wrap(head)}</h2><p class="address">${wrap(rest.join(' · '))}</p>`
+}
 function cards(person,group){
-  return group.cards.filter(id=>person.cards[id]).map(id=>person.cards[id])
+  return group.cards.filter(id=>person.cards[id]).map(id=>({id,...person.cards[id]}))
 }
 
 // A phone should read the code off a laptop screen: about 150 bytes of plain text,
@@ -81,7 +87,7 @@ export function travelPage(person,group){
   const rows=fields.map(([key,title,image])=>
     `<div><i>${icon[image]}</i><p><b>${title}</b>${wrap(person.stamp[key]||'')}</p></div>`).join('')
   notebook.innerHTML=`<div class="page">
-      <div class="kick">青岛手账 · 第 ${order} 站</div><h2>${wrap(placeName(person))}</h2>
+      <div class="kick">青岛手账 · 第 ${order} 站</div>${placeTitle(person)}
       <div class="imprint">${seal(person,receipt.date)}</div>
       <p class="note">${wrap(receipt.note||'')}<small>—— ${person.name}</small></p>
     </div><div class="page right">
@@ -139,16 +145,16 @@ function stationsLayer(order,point,script,speed){
   const xy=order.map(point)
   // Curved legs between stops in the order this group actually visited.
   const legs=xy.slice(1).map(([x,y],i)=>{
-    const [a,b]=xy[i], mx=(a+x)/2, my=(b+y)/2, dx=x-a, dy=y-b, bend=.22
+    const [a,b]=xy[i], mx=(a+x)/2, my=(b+y)/2, dx=x-a, dy=y-b, bend=.13
     return `<path class="leg" d="M${a} ${b} Q${mx-dy*bend} ${my+dx*bend} ${x} ${y}" pathLength="1" style="animation-delay:${delay(i+.55)}"/>`
   }).join('')
   const labels=order.map((k,i)=>{
     const [x,y]=xy[i]
-    const side={gull:[-14,58,'end'],wind:[20,62,'start'],brewer:[-30,-44,'end'],taoist:[0,-58,'middle']}[k]||[0,-58,'middle']
-    return `<g class="stop" style="animation-delay:${delay(i)}" transform="translate(${x} ${y})">
+    const side={gull:[4,60,'middle'],wind:[22,62,'start'],brewer:[0,-78,'middle'],taoist:[0,-80,'middle']}[k]||[0,-58,'middle']
+    return `<g class="stop" data-key="${k}" style="animation-delay:${delay(i)}" transform="translate(${x} ${y})">
       <circle r="31" fill="#fff9eb" stroke="#be392b" stroke-width="4"/>
       <image href="${portraitPath(k)}" x="-36" y="-38" width="72" height="72"/>
-      <g transform="translate(24 -24)"><circle r="15" fill="#be392b"/><text y="7" text-anchor="middle" fill="#fff" font-size="19" font-weight="900" font-family="Noto Serif SC,serif">${i+1}</text></g>
+      <g transform="translate(24 -24)"><circle r="15" fill="#be392b"/><text class="num" y="7" text-anchor="middle" fill="#fff" font-size="19" font-weight="900" font-family="Noto Serif SC,serif">${i+1}</text></g>
       <g transform="translate(${side[0]} ${side[1]})" text-anchor="${side[2]}" font-family="Noto Serif SC,serif" stroke="#fdf6e6" stroke-width="7" paint-order="stroke" fill="#193e39">
         <text font-size="25" font-weight="900">${STOPS[k]}</text><text y="25" font-size="17" font-family="Noto Sans SC,sans-serif">${METRO[k]}</text></g>
     </g>`
@@ -160,8 +166,8 @@ function itinerary(order,script){
   const city=['gull','brewer','wind'].filter(k=>script[k])
   const stop=k=>`<li><b>${STOPS[k]}</b><span>${METRO[k]}</span></li>`
   return `<div class="plans">
-    <section><h3>1 日走法 <small>市区三站</small></h3><ol>${city.map(stop).join('')}</ol><p>傍晚到五四广场看海边灯光，崂山留到下次。</p></section>
-    <section><h3>2 日走法 <small>崂山单独一天</small></h3><ol><li><b>第一天</b><span>栈桥 → 登州路 → 五四广场</span></li>${stop('taoist')}</ol><p>崂山提前三天实名预约，一天走一两个游览区。</p></section>
+    <section><h3>1 日走法 <small>市区三站</small></h3><ol>${city.map(stop).join('')}</ol><p>${wrap('傍晚到五四广场，看海边亮灯。')}</p></section>
+    <section><h3>2 日走法 <small>崂山单独一天</small></h3><ol><li><b>第一天</b><span>栈桥 → 登州路 → 五四广场</span></li>${stop('taoist')}</ol><p>${wrap('崂山提前三天实名预约，一天走一两个游览区。')}</p></section>
   </div>`
 }
 
@@ -173,8 +179,9 @@ function cardGrid(ring,script,group){
     const list=k==='wind'?[...ids.filter(id=>!/^wind-3/.test(id)),third.find(id=>group.cards.includes(id))||third[0]]:ids
     return list.filter(Boolean).slice(0,3).map(id=>({id,k,card:script[k].cards[id],got:group.cards.includes(id)}))
   })
-  return `<div class="cards12">${tiles.map(({id,k,card,got},i)=>`<figure class="${got?'got':''}" style="animation-delay:${(.4+i*.08).toFixed(2)}s">
-    <img alt="" src="${card.art}" data-fallback="${worldPath(k)}"><figcaption><b>${card.big}</b>${wrap(card.title)}</figcaption></figure>`).join('')}</div>`
+  const count=tiles.filter(t=>t.got).length
+  return `<h3 class="shelf">青岛小知识 <small>收下 ${count}/${tiles.length} 张</small></h3><div class="cards12">${tiles.map(({id,k,card,got},i)=>`<figure class="${got?'got':''}" style="animation-delay:${(.4+i*.08).toFixed(2)}s">
+    <img alt="" src="${card.art}" data-fallback="${plate(id,k,card)}"><figcaption><b>${card.big}</b>${wrap(card.title)}</figcaption></figure>`).join('')}</div>`
 }
 
 export async function finale({ring,script},group,speed){
@@ -194,14 +201,15 @@ export async function finale({ring,script},group,speed){
   }
   notebook.innerHTML=`<div class="page"><div class="kick">我们的青岛手账 · 四站集齐</div>
       <h2>你们走过的青岛</h2>${base}
-      <p class="legend">${order.map((k,i)=>`<span><i>${i+1}</i>${STOPS[k]}</span>`).join('')}</p></div>
+      <p class="legend">${order.map((k,i)=>`<span><i>${i+1}</i>${STOPS[k]}</span>`).join('')}</p>
+      <p class="farewell">${wrap('四位住客托我们带句话：')}<br>${wrap('下次来青岛，门还为你们开着。')}</p></div>
     <div class="page right"><div class="kick">带走这条路线</div>
       ${itinerary(order,script)}
       ${cardGrid(ring,script,group)}
       <div class="qrrow"><canvas role="img" aria-label="离线文字路线二维码"></canvas><p>扫码带走四站路线<small>站名、地铁和走法 · 纯文字</small></p></div>
     </div>`
   for(const img of notebook.querySelectorAll('.cards12 img'))
-    img.addEventListener('error',()=>{img.src=img.dataset.fallback;img.closest('figure').classList.add('borrowed')},{once:true})
+    img.addEventListener('error',()=>{img.src=img.dataset.fallback;img.closest('figure').classList.add('plate')},{once:true})
   codeText=routeText(order);codeSize=[176,560]
   drawCode(notebook.querySelector('canvas'),codeText,codeSize[0])
 }
@@ -212,7 +220,7 @@ export function collection({script,ring},group){
     const person=script[k],stamp=group.stamps[k]
     return `<section data-key="${k}"><h3>${placeName(person)}</h3>
       ${stamp?`<p>${wrap(stamp.note)}</p><canvas role="img" aria-label="离线文字二维码"></canvas>`:''}
-      ${cards(person,group).map(c=>`<details><summary>${wrap(c.title)}</summary><img src="${c.art}" alt="" data-fallback="${worldPath(k)}"><p>${wrap(c.body)}</p></details>`).join('')}</section>`
+      ${cards(person,group).map(c=>`<details><summary>${wrap(c.title)}</summary><img src="${c.art}" alt="" data-fallback="${plate(c.id||'',k,c)}"><p>${wrap(c.body)}</p></details>`).join('')}</section>`
   }).join('')
   if(!box.childElementCount)box.textContent='敲两下门，来收第一张知识卡吧。'
   // A missing painting falls back to the resident's world instead of a broken image.

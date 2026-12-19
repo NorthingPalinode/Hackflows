@@ -12,9 +12,16 @@ export function zoom(){
 // Where the resident's face is, as a fraction of the square actor box (rest pose).
 const HEAD={gull:[.485,.36],wind:[.5,.47],taoist:[.5,.31],brewer:[.505,.5]}
 const BEAK=[.482,.385]
+// Read the layout the actor is heading to (CSS variables), not its mid-transition box:
+// a reward starts while the actor is still easing out of the compact gesture layout.
 export function actorBox(){
-  const stage=$('stage').getBoundingClientRect(), box=$('actor').getBoundingClientRect(), z=zoom()
-  return {x:(box.left-stage.left)/z,y:(box.top-stage.top)/z,size:box.width/z}
+  const css=getComputedStyle($('stage')), n=name=>parseFloat(css.getPropertyValue(name))
+  const x=n('--x'), floor=n('--floor'), size=n('--size')
+  if(!Number.isFinite(x+floor+size)){
+    const stage=$('stage').getBoundingClientRect(), box=$('actor').getBoundingClientRect(), z=zoom()
+    return {x:(box.left-stage.left)/z,y:(box.top-stage.top)/z,size:box.width/z}
+  }
+  return {x:x-size/2,y:floor-size*.8698,size}
 }
 export function headPoint(key){
   const b=actorBox(), [fx,fy]=HEAD[key]||[.5,.4]
@@ -43,49 +50,66 @@ export function aimTail(key){
 // ---------- Rewards ----------
 
 let skyline=null
+// Building footprints on wind.webp at 1920 × 1200 (x0, top, x1, waterline), measured from the art.
+const TOWERS=[[10,735,55,822],[62,750,85,822],[375,788,420,838],[425,770,500,838],[555,762,600,840],[622,725,672,845],
+  [680,795,718,845],[800,795,905,842],[912,763,958,845],[980,770,1010,845],[1012,710,1062,850],[1074,682,1112,850],
+  [1118,654,1162,850],[1165,768,1205,850],[1208,742,1245,850],[1262,768,1300,850],[1320,805,1355,855],[1595,820,1620,860],[1633,828,1660,860]]
 function lights(){
-  // Building footprints on wind.webp at 1920 × 1200, measured from the art.
-  const towers=[[10,735,55,822],[60,745,92,822],[350,790,380,835],[425,770,500,842],[555,760,600,842],[622,725,672,846],
-    [690,800,750,842],[800,795,905,842],[905,765,960,846],[980,770,1010,846],[1012,710,1062,846],[1075,682,1112,850],
-    [1118,655,1162,850],[1165,770,1200,850],[1205,742,1245,850],[1262,770,1300,855],[1320,805,1355,855],[1595,820,1620,860],[1633,828,1660,860]]
-  const houses=[[410,840,1095,868]]
   let seed=7
   const rand=()=>(seed=(seed*16807)%2147483647)/2147483647
-  const glows=[]
-  for(const [x0,y0,x1,y1] of towers){
-    const order=(x0-300)/1400
+  const glows=[], towers=[]
+  for(const [x0,y0,x1,y1] of TOWERS){
+    // The city lights up building by building, sweeping from the sculpture toward the sun.
+    const at=Math.max(0,(x0-300)/1500)+rand()*.05
+    towers.push({x0,y0,x1,y1,at})
     for(let y=y0+6;y<y1-5;y+=7)for(let x=x0+3;x<x1-3;x+=6){
-      if(rand()<.58)glows.push({x,y,w:3,h:3.6,at:order+rand()*.18,c:rand()<.82?'#ffd27a':'#fff1c4'})
+      if(rand()<.42)glows.push({x,y,w:2.6,h:3.4,at:at+rand()*.08,c:rand()<.8?'#ffcf7a':'#fff0c2'})
     }
   }
-  for(const [x0,y0,x1,y1] of houses)for(let x=x0;x<x1;x+=9)if(rand()<.6)glows.push({x,y:y0+6+rand()*16,w:4,h:4,at:(x-300)/1400+.08,c:'#ffc36a'})
-  for(const x of [30,245,610,750,930]) glows.push({x,y:968,w:0,h:0,lamp:true,at:.05+x/2400})
-  return glows
+  for(const [x0,y0,x1,y1] of [[410,840,650,866],[690,842,1095,868]])
+    for(let x=x0;x<x1;x+=8)if(rand()<.65)glows.push({x,y:y0+5+rand()*14,w:4,h:4,at:(x-300)/1500+.06,c:'#ffc36a'})
+  const lamps=[30,245,610,750,930,1180,1420,1660].map(x=>({x,y:x<980?968:1000,at:.02+x/2600}))
+  return {glows,towers,lamps}
 }
 function paintSkyline(canvas,p){
   const g=canvas.getContext('2d')
   if(canvas.width!==1920){canvas.width=1920;canvas.height=1200}
   g.clearRect(0,0,1920,1200)
   if(p<=0)return
-  // Dusk deepens a little so the lights read, the sculpture stays warm.
-  const dim=ease(p*2.2)*.32
-  const sky=g.createLinearGradient(0,0,0,900)
-  sky.addColorStop(0,`rgba(38,22,88,${dim})`);sky.addColorStop(.75,`rgba(64,30,96,${dim*.7})`);sky.addColorStop(1,`rgba(64,30,96,0)`)
-  g.fillStyle=sky;g.fillRect(0,0,1920,900)
+  // Dusk deepens first so the lights read; the sculpture keeps its warm red.
+  const dim=ease(p*2.4)
+  const sky=g.createLinearGradient(0,0,0,1200)
+  sky.addColorStop(0,`rgba(30,18,78,${.5*dim})`);sky.addColorStop(.62,`rgba(52,26,92,${.38*dim})`);sky.addColorStop(.75,`rgba(40,22,80,${.3*dim})`);sky.addColorStop(1,`rgba(20,12,40,${.22*dim})`)
+  g.fillStyle=sky;g.fillRect(0,0,1920,1200)
   skyline??=lights()
+  const lit=at=>ease((p*1.4-.1-at)*5)
   g.save()
   g.globalCompositeOperation='lighter'
-  for(const l of skyline){
-    const a=ease((p*1.25-l.at)*6)
+  for(const t of skyline.towers){
+    const a=lit(t.at)
     if(a<=0)continue
-    if(l.lamp){
-      const r=g.createRadialGradient(l.x,l.y,0,l.x,l.y,46)
-      r.addColorStop(0,`rgba(255,214,140,${.55*a})`);r.addColorStop(1,'rgba(255,180,90,0)')
-      g.fillStyle=r;g.fillRect(l.x-46,l.y-46,92,92)
-      continue
-    }
-    g.globalAlpha=a*.95;g.fillStyle=l.c;g.fillRect(l.x,l.y,l.w,l.h)
-    g.globalAlpha=a*.16;g.fillRect(l.x-2,l.y-2,l.w+4,l.h+4)
+    // A warm wash on the facade, and its reflection trembling on the bay.
+    const wash=g.createLinearGradient(0,t.y0,0,t.y1)
+    wash.addColorStop(0,`rgba(255,150,80,${.06*a})`);wash.addColorStop(1,`rgba(255,190,110,${.2*a})`)
+    g.fillStyle=wash;g.fillRect(t.x0,t.y0,t.x1-t.x0,t.y1-t.y0)
+    const r=g.createLinearGradient(0,t.y1+18,0,t.y1+118)
+    r.addColorStop(0,`rgba(255,196,110,${.34*a})`);r.addColorStop(1,'rgba(255,196,110,0)')
+    g.fillStyle=r
+    for(let y=t.y1+18;y<t.y1+118;y+=5)g.fillRect(t.x0+2+Math.sin(y*.7)*3,y,t.x1-t.x0-4,2.4)
+  }
+  for(const l of skyline.glows){
+    const a=lit(l.at)
+    if(a<=0)continue
+    g.globalAlpha=a*.72;g.fillStyle=l.c;g.fillRect(l.x,l.y,l.w,l.h)
+    g.globalAlpha=a*.14;g.fillRect(l.x-2,l.y-2,l.w+4,l.h+4)
+  }
+  g.globalAlpha=1
+  for(const l of skyline.lamps){
+    const a=lit(l.at)
+    if(a<=0)continue
+    const r=g.createRadialGradient(l.x,l.y,0,l.x,l.y,70)
+    r.addColorStop(0,`rgba(255,220,150,${.7*a})`);r.addColorStop(1,'rgba(255,180,90,0)')
+    g.fillStyle=r;g.fillRect(l.x-70,l.y-70,140,140)
   }
   g.restore()
   g.globalAlpha=1

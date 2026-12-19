@@ -74,6 +74,8 @@ export function seal(person,date=''){
     </g></svg>`
 }
 
+// Short lines break at their commas first, then between words.
+const clauses=text=>curly(text).split(/(?<=[，；])/).map(c=>`<span class="clause">${wrap(c)}</span>`).join('')
 export function facade({script,ring},group){
   const panes=document.getElementById('windows')
   panes.innerHTML=ring.map(k=>{
@@ -85,7 +87,7 @@ export function facade({script,ring},group){
   const tag=document.getElementById('tagline')
   if(group.next){
     const previous=script[group.met.at(-1)], next=script[group.next]
-    tag.innerHTML=`<small>下 一 站</small><h1>${next.place.split(' ')[0]}<br>${next.name}</h1><p>${wrap(previous.lines['refer.'+next.key].split('。')[0]+'。')}</p>`
+    tag.innerHTML=`<small>下 一 站</small><h1>${next.place.split(' ')[0]}<br>${next.name}</h1><p>${clauses(previous.lines['refer.'+next.key].split('。')[0]+'。')}</p>`
   }else{
     tag.innerHTML='<small>一扇门 · 四个青岛</small><h1>门后住着<br>四位青岛住客</h1><p>敲开门，和一位住客聊聊<br>它住的那片青岛</p>'
   }
@@ -104,6 +106,37 @@ export function steps(index,round){
     `<span class="${i<index?'done':i===index?'on':''}">${label}${i===1&&index===1?'<em>'+dots+'</em>':''}</span>`).join('')
 }
 
+// A card whose painting is not ready gets a designed plate, never a cropped scene.
+const PLATE={gull:['#1d5d78','#7cc3d6','#fff4d6'],wind:['#3a1f5e','#c4507a','#ffe1b8'],taoist:['#1f4a4a','#8fbfb4','#f4f1e4'],brewer:['#1b2140','#5a2f52','#ffd27a']}
+export function plate(id,key,card){
+  const [deep,mid,light]=PLATE[key]||PLATE.gull
+  let seed=[...id].reduce((a,c)=>a*31+c.charCodeAt(0),7)%2147483647||7
+  const rand=()=>(seed=(seed*16807)%2147483647)/2147483647
+  let motif=''
+  if(key==='brewer'){
+    // A summer-night fair: two strings of bulbs over a crowd, no glasses, no logos.
+    const string=(y0,sag,n,phase)=>{
+      const pts=[...Array(n).keys()].map(i=>{const t=(i+.5)/n,x=t*1000,y=y0+sag*4*t*(1-t);return [x,y]})
+      const bulbs=pts.map(([x,y],i)=>{const c=['#ffd27a','#ff9f6b','#fff1c4','#ffb347'][(i+phase)%4]
+        return `<circle cx="${x}" cy="${y+12}" r="22" fill="${c}" opacity=".22"/><circle cx="${x}" cy="${y+12}" r="8" fill="${c}"/>`}).join('')
+      return `<path d="M-10 ${y0} Q500 ${y0+sag*2} 1010 ${y0}" stroke="#0e1124" stroke-width="3" fill="none"/>${bulbs}`
+    }
+    const heads=[...Array(26).keys()].map(i=>{const x=i*40+rand()*18-10,h=60+rand()*44,r=18+rand()*6
+      return `<circle cx="${x}" cy="${500-h}" r="${r}"/><rect x="${x-r*1.5}" y="${500-h+r*.6}" width="${r*3}" height="${h}" rx="${r}"/>`}).join('')
+    const sparks=[...Array(40).keys()].map(()=>`<circle cx="${rand()*1000}" cy="${rand()*230}" r="${1+rand()*2.2}" fill="#fff3c8" opacity="${.3+rand()*.6}"/>`).join('')
+    motif=`${sparks}${string(40,70,11,0)}${string(120,60,9,2)}<g fill="#0c0f22">${heads}</g>
+      <rect y="470" width="1000" height="30" fill="#0c0f22"/>`
+  }else{
+    const rings=[...Array(5).keys()].map(i=>`<circle cx="820" cy="120" r="${60+i*70}" fill="none" stroke="${light}" stroke-opacity="${.16-i*.025}" stroke-width="2"/>`).join('')
+    motif=`${rings}<text x="60" y="420" font-family="Noto Serif SC,serif" font-weight="900" font-size="230" fill="none" stroke="${light}" stroke-opacity=".5" stroke-width="3">${card?.big||''}</text>`
+  }
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice">
+    <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${deep}"/><stop offset="1" stop-color="${mid}"/></linearGradient>
+    <radialGradient id="h" cx=".5" cy="1" r=".7"><stop offset="0" stop-color="${light}" stop-opacity=".45"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></radialGradient></defs>
+    <rect width="1000" height="500" fill="url(#g)"/><rect width="1000" height="500" fill="url(#h)"/>${motif}</svg>`
+  return 'data:image/svg+xml,'+encodeURIComponent(svg)
+}
+
 export function knowledge(id,person){
   const card=person.cards[id], holder=document.getElementById('card')
   if(holder.dataset.card===id)return
@@ -116,7 +149,7 @@ export function knowledge(id,person){
     <footer><button id="collect">✓ 收进手账</button><small>来源 · ${curly(card.source)}</small></footer></div>`
   const image=holder.querySelector('img')
   // A card whose painting is not ready yet borrows the resident's world, softly framed.
-  image.onerror=()=>{image.onerror=null;holder.classList.add('borrowed');image.src=worldPath(person.key)}
-  holder.classList.remove('borrowed')
+  image.onerror=()=>{image.onerror=null;holder.classList.add('plate');image.src=plate(id,person.key,card)}
+  holder.classList.remove('borrowed','plate')
   image.src=card.art
 }

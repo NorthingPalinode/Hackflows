@@ -16,7 +16,7 @@ const effects=ambience($('fx'))
 const visual=import('./actor.js').then(m=>m.stage($('model'),$('actor'))).catch(()=>null)
 const cancelled=Symbol('cancelled')
 const titles={demo:'自动彩排 · 无采集',manual:'手动彩排 · 无采集',desktop:'本机互动',board:'松果 CAM'}
-let station,actors,visit,paused,group,auto=false,speed=1,nextKey,phase='boot',noticeTimer,typing,litArt
+let station,actors,visit,paused,group,auto=false,speed=1,nextKey,phase='boot',noticeTimer,typing,litArt,finishLine=()=>{}
 const label=()=>titles[station.mode==='demo'&&!auto?'manual':station.mode]
 // Camera and photo choices belong to the whole group, not one resident.
 const fresh=()=>({id:crypto.randomUUID(),met:[],stamps:{},cards:[],next:null,noCamera:false,noPhoto:false})
@@ -278,6 +278,7 @@ async function door(v,instant){
     })
     v.pendingTap=false
     check(v)
+    if(result.complete)return result
     if(result.event==='open'||result.event==='tap'||automatic){
       clearTimeout(v.expiry);clearTimeout(v.single);group.expires=null
       v.opening=true
@@ -327,6 +328,8 @@ function writeLine(v,text,question=false){
   requestAnimationFrame(()=>aimTail(v.person?.key))
   const start=performance.now()
   let count=0
+  // A skip completes the line at once instead of cutting it off.
+  finishLine=()=>{cancelAnimationFrame(typing);for(const g of glyphs)g.className='';count=glyphs.length}
   function reveal(now){
     const n=motion.matches?glyphs.length:Math.min(glyphs.length,1+Math.floor((now-start)*.03*speed))
     while(count<n){
@@ -374,8 +377,10 @@ async function welcome(v){
   }
   const camera=!v.noCamera&&!group.noCamera
   if(!v.demo)source(camera?label()+' · 数一数几位朋友，不拍照':'镜头已停用',camera)
+  // Always ask: the server picks the opening and the relay even when the camera is off
+  // (it then skips the head count and answers with count 0).
   const [result]=await Promise.all([
-    camera?step(v,11000,{op:'party'}):null,
+    step(v,11000,{op:'party'}),
     wait(v,motion.matches?140:2240)
   ])
   check(v)
@@ -483,6 +488,8 @@ async function question(v){
     if(show&&!shown){
       action=await wait(v,typed+420,true)
       check(v)
+      // A first skip only brings the card in early; the next one moves on.
+      if(action.event==='skip')finishLine()
       $('card').hidden=false;shown=true
       play('choice')
     }
@@ -782,6 +789,12 @@ async function cycle(instant=false,resume=null){
     if(!v.arrival)v.arrival=await door(v,instant)
     else await setupCamera(v)
     check(v)
+    if(v.arrival.complete){
+      // The server says this group has met everyone: show the ending if this screen
+      // holds all four stamps, otherwise start a fresh group.
+      if(station.ring.every(k=>group.stamps[k]))return await ending(v)
+      return reset()
+    }
     await welcome(v)
     while(v.round<3){
       await question(v)

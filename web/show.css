@@ -5,12 +5,13 @@
 
 /* The brass knocker answers. A slice of the facade swings on its hinge. */
 #knocker{left:903px;top:698px;width:114px;height:124px;background:url(/art/v7/facade.webp) -903px -698px/1920px 1200px no-repeat;
-  transform-origin:50% 8%;pointer-events:none;opacity:0}
+  transform-origin:50% 8%;pointer-events:none;opacity:0;
+  -webkit-mask-image:radial-gradient(ellipse 47% 49% at 50% 54%,#000 72%,transparent 100%);mask-image:radial-gradient(ellipse 47% 49% at 50% 54%,#000 72%,transparent 100%)}
 #knocker.strike{animation:knocker calc(var(--beat)*.52) cubic-bezier(.3,.6,.4,1) both}
 @keyframes knocker{
   0%{opacity:1;transform:perspective(420px) rotateX(0)}
-  38%{opacity:1;transform:perspective(420px) rotateX(-46deg) translateY(-3px);filter:brightness(1.15)}
-  56%{opacity:1;transform:perspective(420px) rotateX(4deg);filter:brightness(1.6) drop-shadow(0 0 14px #ffd27a)}
+  38%{opacity:1;transform:perspective(420px) rotateX(-16deg) translateY(-2px);filter:brightness(1.15)}
+  56%{opacity:1;transform:perspective(420px) rotateX(2deg);filter:brightness(1.6) drop-shadow(0 0 14px #ffd27a)}
   100%{opacity:0;transform:perspective(420px) rotateX(0)}
 }
 #slit{left:954px;top:586px;width:12px;height:430px;pointer-events:none;opacity:0;border-radius:6px;
@@ -22,8 +23,8 @@
 @keyframes thud{to{transform:scale(1.004)}}
 .pane.peek img{animation:peek calc(var(--beat)*1.7) ease-in-out both}
 .pane.peek{box-shadow:0 0 70px 26px #ffc04bbb,inset 0 0 50px #fff6ac}
-@keyframes peek{0%{translate:0 0;rotate:0deg}28%{translate:26px -8px;rotate:11deg;filter:brightness(.5) saturate(.6)}
-  70%{translate:26px -8px;rotate:9deg;filter:brightness(.5) saturate(.6)}100%{translate:0 0;rotate:0deg}}
+@keyframes peek{0%{translate:0 0;rotate:0deg}28%{translate:26px -8px;rotate:11deg;filter:brightness(.72) saturate(1.05)}
+  70%{translate:26px -8px;rotate:9deg;filter:brightness(.72) saturate(1.05)}100%{translate:0 0;rotate:0deg}}
 
 /* Linger ring: the door stays open for the same group, quietly. */
 #linger{width:58px;height:58px;flex:none;margin-left:-8px}
