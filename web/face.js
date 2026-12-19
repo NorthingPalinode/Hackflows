@@ -9,7 +9,7 @@ const caster=new T.Raycaster()
 
 // eyes: [cx,cy,rx,ry] of the visible eye opening. brows: [cx,cy,half-length,thickness,tilt].
 export const FACES={
-  gull:{part:'tripo_part_0',rect:[420,262,592,392],eyes:[[471,351,26,30],[539,351,26,30]],
+  gull:{part:'tripo_part_0',rect:[412,262,610,410],eyes:[[471,351,26,30],[539,351,26,30]],
     brows:[[467,291,30,8,.16],[546,291,30,8,-.16]],parts:true,ink:'#1d1714'},
   wind:{rect:[380,342,700,600],eyes:[[450,496,60,76],[592,482,54,74]],skin:[521,505],ink:'#1b1210'},
   taoist:{rect:[405,300,640,392],eyes:[[462,352,32,13],[572,351,32,13]],sleepy:true,ink:'#1c1a1b'},
@@ -87,6 +87,12 @@ export function buildFace(key,source,camera,{patch,anchor}={}){
   const sx=W/(x1-x0), sy=H/(y1-y0)
   const X=px=>(px-x0)*sx, Y=py=>(py-y0)*sy
   const eyeParts=spec.parts?['tripo_part_11','tripo_part_12'].map(n=>source.getObjectByName(n)).filter(Boolean):[]
+  const eyeRest=eyeParts.map(part=>{
+    part.geometry.computeBoundingBox()
+    const center=part.geometry.boundingBox.getCenter(new T.Vector3())
+    return {part,position:part.position.clone(),scale:part.scale.clone(),
+      offset:new T.Vector3(0,center.y*part.scale.y,0).applyQuaternion(part.quaternion)}
+  })
   let drawn=''
 
   function lid(e,amount){
@@ -112,7 +118,10 @@ export function buildFace(key,source,camera,{patch,anchor}={}){
     const fill=g.createLinearGradient(0,cy-ry*1.3,0,cy+ry*1.3)
     fill.addColorStop(0,e.top);fill.addColorStop(1,e.low)
     g.save();g.filter='blur(2.2px)';g.fillStyle=fill
-    g.beginPath();g.ellipse(cx,cy,rx*scale,ry*scale,0,0,Math.PI*2);g.fill();g.restore()
+    g.beginPath()
+    if(spec.parts)g.roundRect(cx-rx*1.9,cy-ry*1.6,rx*3.8,ry*3.2,rx*.42)
+    else g.ellipse(cx,cy,rx*scale,ry*scale,0,0,Math.PI*2)
+    g.fill();g.restore()
   }
   function smileArc(e,amount){
     const cx=X(e.cx),cy=Y(e.cy),rx=e.rx*sx,ry=Math.max(e.ry,e.rx*.75)*sy
@@ -156,20 +165,28 @@ export function buildFace(key,source,camera,{patch,anchor}={}){
     drawn=q
     g.clearRect(0,0,W,H)
     const closed=Math.max(blink,smile)
-    for(const p of eyeParts){
-      p.scale.y=Math.max(.04,1-closed*.98)
-      p.visible=closed<.9
+    for(const {part,position,scale,offset} of eyeRest){
+      // Exported eye geometry shares the body's origin. Close about each eye's own centre.
+      const height=Math.max(.04,1-closed*.98)
+      part.scale.copy(scale);part.scale.y*=height
+      part.position.copy(position).addScaledVector(offset,1-height)
+      part.visible=closed<.98&&smile<=.5
     }
     for(const b of brows)brow(b,wow*.9+smile*.25,smile*.4+wow*.2)
     for(const e of spec.eyes.map((_,i)=>eyes[i])){
       if(smile>.5){
-        if(!spec.parts)cover(e)
+        cover(e)
         smileArc(e,(smile-.5)*2)
       }else if(spec.sleepy&&wow>.3&&blink<.5){
         roundEyes(e,wow)
       }else if(spec.parts){
-        if(closed>.9)smileArc(e,0)
-        else if(wow>.2)sparkle(e,wow)
+        if(closed>.9){cover(e,1.36);smileArc(e,0)}
+        else{
+          if(blink>.02){
+            g.save();g.globalAlpha=Math.min(1,blink*6);cover(e);g.restore()
+          }
+          if(wow>.2&&blink<.3)sparkle(e,wow)
+        }
       }else{
         if(blink>.02)lid(e,blink)
         if(wow>.2&&blink<.3)sparkle(e,wow)

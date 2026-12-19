@@ -1,10 +1,11 @@
 import { picture, placeName } from './ticket.js'
+import { portraitPath } from './graphics.js'
 
 // A postcard, not a split screen: the visitors' frame is a soft-edged window into the
 // resident's world and the resident stands in front of its edge, in the same picture.
 // The last displayed frame becomes the keepsake. No second shutter or camera reopen.
 export async function studio(person,canvas,actors,rehearsal) {
-  const [portrait,back]=await Promise.all([picture('/portraits/'+person.key+'.png'),picture('/art/v7/'+person.key+'.webp')])
+  const [portrait,back]=await Promise.all([picture(portraitPath(person.key)),picture('/art/v7/'+person.key+'.webp')])
   const c=canvas.getContext('2d')
   let disposed=false,heldPose=null
   const W=1600,H=960, M=34, PH=760

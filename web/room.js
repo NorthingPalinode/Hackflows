@@ -767,9 +767,19 @@ async function giveGift(v){
   button.disabled=true
   button.textContent='正在发放…'
   message.textContent='礼物正在送出，请稍候。'
+  actors?.cue('gift-send')
+  const sentAt=performance.now()
   const result=await request(v,'gift',{},12000)
   check(v)
   const state=result.gift?.state
+  // Let a fast demo receipt finish the outward gesture; the request itself is sent only once.
+  const received=state==='completed'||state==='disabled'
+  if(received){
+    const remaining=1400-(performance.now()-sentAt)*speed
+    if(remaining>0)await wait(v,remaining)
+    check(v)
+  }
+  actors?.cue(received?'gift-received':'gift-error')
   message.textContent=state==='completed'?'请从下方取礼口领取礼物。':
     state==='uncertain'?'发放状态待确认，请联系工作人员，不要重复领取。':
     state==='unavailable'?'礼物机关暂不可用，请联系工作人员。':'赠礼演示完成。'

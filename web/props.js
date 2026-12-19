@@ -193,7 +193,60 @@ function toast(root,source){
 export function props(scene,key,source,look){
   shade=look?m=>look.patch(m,key+':prop'):()=>{}
   const action=key==='gull'?fritter(scene,source):key==='taoist'?fish(scene):key==='brewer'?toast(scene,source):null
+  const present=gift(scene,key)
   return (phase,t,still)=>{
     action?.(phase,t,still)
+    present(phase,t,still)
+  }
+}
+
+// Closed keepsake parcel. Its motion is visual only; room.js owns the single claim request.
+function gift(scene,key){
+  const parcel=new T.Group(), magic=new T.Group()
+  scene.add(parcel,magic)
+  const color={brewer:0x216f4b,gull:0x267591,taoist:0x50786c,wind:0xc64536}[key]
+  add(parcel,new T.BoxGeometry(.27,.22,.21),0xffe6b7,0,0,0,.7)
+  add(parcel,new T.BoxGeometry(.287,.035,.227),color,0,.116,0,.55)
+  add(parcel,new T.BoxGeometry(.036,.255,.23),0xe7b656,0,.012,0,.35)
+  add(parcel,new T.BoxGeometry(.29,.255,.029),0xe7b656,0,.012,0,.35)
+  for(const side of [-1,1]){
+    const bow=add(parcel,new T.TorusGeometry(.038,.009,8,24),0xe7b656,side*.034,.157,0,.32)
+    bow.rotation.set(PI/2,side*.35,side*.4)
+    bow.scale.set(1.3,.7,1)
+  }
+  const seal=add(parcel,new T.CylinderGeometry(.027,.027,.006,24),color,0,.012,.122)
+  seal.rotation.x=PI/2
+  const wisps=[]
+  for(let i=0;i<12;i++){
+    const cloud=key==='taoist'
+    const part=oval(magic,cloud?[.075,.04,.035]:[.016,.006,.009],cloud?0xeaf7ee:i%2?0xffd084:0xffeee0)
+    part.userData.restScale=part.scale.clone()
+    wisps.push(part)
+  }
+  return (phase,t,still)=>{
+    const active=['gift','gift-send','gift-received','gift-error'].includes(phase)
+    parcel.visible=active;magic.visible=active
+    if(!active)return
+    const sending=phase==='gift-send',received=phase==='gift-received'
+    const p=still||phase!=='gift'?1:smooth(t/1.65)
+    const send=sending?(still?1:smooth(t/1.35)):received?1:0
+    const wind=key==='wind',sage=key==='taoist',gull=key==='gull'
+    // Ready pose holds indefinitely. Confirmation starts one outward arc; receipt points down.
+    const x=wind?.32+.18*(1-p)*cos(p*PI*2):gull?-.17:-.035
+    const y=wind?.28+.31*(1-p)*sin(p*PI):gull?.39:sage?.39:.25
+    parcel.position.set(x,y+(sage?.48*(1-p):.10*(1-p))-.17*send,.39+.25*send)
+    parcel.position.x+=send*.09
+    parcel.position.y+=still?0:.009*sin(t*2.6)*(1-send)
+    parcel.rotation.set(-.08-.13*send,wind?(1-p)*PI*2:-.12,(wind?.5:sage?-.24:.13)*(1-p))
+    parcel.scale.setScalar((.7+.3*p)*(1+.18*send)*(key==='brewer'?.85:1))
+    if(received)parcel.scale.multiplyScalar(1-(still?1:smooth(t/.75)))
+    for(let i=0;i<wisps.length;i++){
+      const a=i*2.399+(still?0:t*(sage?.4:1.5)),r=.2+.14*(1-p)
+      const part=wisps[i]
+      part.position.set(parcel.position.x+r*cos(a),parcel.position.y+.07*sin(a*1.7),.32+.13*sin(a))
+      part.rotation.z=a
+      const fade=received?0:phase==='gift-error'?.3:1
+      part.scale.copy(part.userData.restScale).multiplyScalar(fade*(sage?1-p*.7:.6+.4*sin(i+t)))
+    }
   }
 }

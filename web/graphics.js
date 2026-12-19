@@ -45,7 +45,7 @@ export function target(key){
     ${art[key]||art.gull}</svg>`
 }
 
-export const portraitPath=key=>'/portraits/'+key+'.png'
+export const portraitPath=key=>'/portraits/'+key+'.png'+(key==='wind'?'?v=hollow-1':'')
 export const worldPath=key=>'/art/v7/'+key+'.webp'
 const emblems={
   pavilion:`<path d="M-71 32 H71 M-52 25 V-4 M52 25 V-4 M-62 -5 Q-36 -11 -28 -26 H28 Q36 -11 62 -5 Z M-25 -26 V-42 H25 V-26 M-42 -42 Q-9 -45 0 -67 Q9 -45 42 -42 Z M-14 25 V5 H14 V25 M-36 8 H-28 M28 8 H36 M-52 48 Q-40 40 -27 48 T-1 48 T25 48 T51 48"/>`,

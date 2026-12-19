@@ -55,7 +55,7 @@ function shading(key, profile, bend, uniforms) {
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,shared)
       shader.vertexShader=`
-        uniform float uTime,uGesture,uTalk,uGround;
+        uniform float uTime,uGesture,uTalk,uGround; uniform vec3 uPlay;
         varying float vGroundY;
         mat2 rot(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
       `+shader.vertexShader
@@ -97,11 +97,11 @@ function rigGull(source) {
   const other = pivot(source, [2,7,10], .03,.465,-.162)
   const tuft = pivot(source, [8,15], .163,.85,0)
   const tail = pivot(source, [3], -.12,.297,0)
-  return ({t,ask,talking,fly,guide}) => {
+  return ({t,ask,talking,fly,guide,present=0,send=0}) => {
     const beat = fly ? sin(t*19) : 0
-    wing.rotation.x = -.034*ask*(1+sin(t*3.6))-.42*fly*(.6+.4*beat)-.2*guide
-    wing.rotation.z = .035*ask+.34*fly*(.5+.5*beat)+.3*guide
-    other.rotation.z = .04*talking+.34*fly*(.5+.5*beat)+.12*guide
+    wing.rotation.x = -.034*ask*(1+sin(t*3.6))-.42*fly*(.6+.4*beat)-.2*guide-.38*present-.18*send
+    wing.rotation.z = .035*ask+.34*fly*(.5+.5*beat)+.3*guide+.24*present
+    other.rotation.z = .04*talking+.34*fly*(.5+.5*beat)+.12*guide+.18*present
     tail.rotation.z = .07*sin(t*3)+.2*fly
     tuft.rotation.z = .08*sin(t*4.1)+.16*talking+.25*fly
   }
@@ -119,12 +119,16 @@ function rigBrewer(source) {
   const left = joint('L_Upperarm',vector(1,0,0))
   const right = joint('R_Upperarm',vector(1,0,0))
   const elbow = joint('R_Forearm',axis)
-  return ({t,ask,talking,toast,guide}) => {
+  const otherElbow = joint('L_Forearm',axis)
+  const thighL=joint('L_Thigh',axis),thighR=joint('R_Thigh',axis)
+  return ({t,ask,talking,toast,guide,present,send,stride=0}) => {
     const wave = (.5+.5*sin(4.75*t))*ask*(1-guide)
     const lift = Math.max(toast,guide*(.55+.45*sin(t*3.1)))
-    right(-.08-.4*wave-1.75*lift)
-    left(.08+.19*wave+.35*lift)
-    elbow(.11*ask+.9*lift)
+    right(-.08-.4*wave-1.75*lift-1.05*present-.18*send-.23*stride)
+    left(.08+.19*wave+.35*lift+1.05*present+.18*send-.23*stride)
+    elbow(.11*ask+.9*lift+.62*present)
+    otherElbow(-.62*present)
+    thighL(.48*stride);thighR(-.48*stride)
     head(.09*sin(1.7*t)+talking*.024-.15*lift)
   }
 }
@@ -146,6 +150,34 @@ const BEND = {
     transformed.z -= .067*sleeve*uGesture;
   `,
   wind: `
+// Deform the hollow model in its local coordinates, before the spiral twist.
+#ifdef TONGUE
+  float reach=uPlay.z;
+  vec3 hinge=vec3(.254,.274,-.081);
+  transformed=hinge+reach*(position-hinge);
+  float tip=clamp((.282-position.y)/.126,0.,1.);
+  transformed.x+=reach*.037*tip*tip;
+  transformed.y+=reach*tip*(.014*sin(uTime*10.)+.09*position.z);
+  transformed.z+=reach*tip*.012*sin(uTime*7.);
+#else
+  bool leftEye=position.z>0.;
+  float lid=leftEye?uPlay.x:uPlay.y;
+  float dx=(position.z-(leftEye?.087:-.092))/.086;
+  float cy=leftEye?.428:.44;
+  float dy=position.y-cy;
+  float mask=smoothstep(.187,.225,position.x)*(1.-smoothstep(.091,.123,abs(dy)))*(1.-smoothstep(.94,1.19,abs(dx)));
+  mask*=smoothstep(.303,.33,position.y);
+  float arch=cy-.004-.042*dx*dx;
+  transformed.y=mix(position.y,arch+.095*dy,lid*mask);
+  transformed.x-=.009*mask*lid;
+  #ifdef USE_COLOR
+    float ink=(1.-smoothstep(.059,.079,abs(dy)))*smoothstep(.215,.24,position.x);
+    float eyebrow=smoothstep(.539,.558,position.y);
+    vec3 shut=mix(vec3(.71,.04,.015),vec3(.023,.009,.005),ink);
+    vColor.rgb=mix(vColor.rgb,shut,smoothstep(.56,.91,lid)*mask*(1.-eyebrow));
+  #endif
+#endif
+
     float h=clamp((position.y-.5)*2.,-1.,1.);
     float twist=h*(.19*sin(2.6*uTime)+.59*uGesture);
     transformed.xz=rot(twist)*transformed.xz;
@@ -155,11 +187,11 @@ const BEND = {
 }
 
 function rigSculpture(key, uniforms) {
-  return ({t,ask,show,talking,guide,push})=>{
+  return ({t,ask,show,talking,guide,push,present=0,send=0})=>{
     uniforms.uTime.value=t
     uniforms.uGesture.value=key==='taoist'
       ? .5*guide*(.5+.5*sin(3.4*t))+push
-      : .32*ask*(.5+.5*sin(3*t))+.45*guide*sin(4.4*t)+pulse(show,.08,1.1)-.42*pulse(show,1.18,.76)+.72*pulse(show,2.5,1.1)
+      : .32*ask*(.5+.5*sin(3*t))+.45*guide*sin(4.4*t)+pulse(show,.08,1.1)-.42*pulse(show,1.18,.76)+.72*pulse(show,2.5,1.1)+present*(.16*sin(t*3.2)+.35*send)
     uniforms.uTalk.value=talking
   }
 }
@@ -187,7 +219,7 @@ async function createFigure(key) {
   const bounds = new T.Box3().setFromObject(source,true)
   const height = bounds.max.y-bounds.min.y
   const profile=(await lighting)[key]||{}
-  const uniforms={uTime:{value:0},uGesture:{value:0},uTalk:{value:0}}
+  const uniforms={uPlay:{value:vector(0,0,0)},uTime:{value:0},uGesture:{value:0},uTalk:{value:0}}
   const look=shading(key,profile,BEND[key],uniforms)
   source.traverse(mesh=>{if(mesh.isMesh)look.patch(mesh.material)})
   const rig = ({gull:rigGull,brewer:rigBrewer}[key] || (()=>rigSculpture(key,uniforms)))(source,key)
@@ -200,6 +232,19 @@ async function createFigure(key) {
   const scene = new T.Scene()
   scene.add(root)
   lightRig(scene,profile,key)
+  if(key==='wind'){
+    const geometry=new T.SphereGeometry(1,28,20)
+    geometry.scale(.022,.051,.044)
+    geometry.translate(.28,.231,-.084)
+    const pink=new T.MeshStandardMaterial({color:0xff4c70,roughness:.38})
+    look.patch(pink,'tongue')
+    const compile=pink.onBeforeCompile
+    pink.onBeforeCompile=shader=>{
+      compile(shader)
+      shader.vertexShader='#define TONGUE\n'+shader.vertexShader
+    }
+    source.add(new T.Mesh(geometry,pink))
+  }
   const plain=shading(key,profile,null,uniforms)
   const animateProps = props(scene,key,source,plain)
   let face=null, mood='neutral', expr={smile:0,wow:0,blink:0}, nextBlink=2.6, lastT=0
@@ -207,6 +252,9 @@ async function createFigure(key) {
     const e=elapsed
     const show = (phase==='reward'||phase==='miss') && !still ? e : -1
     const posed=phase==='pose'
+    const gifting=phase.startsWith('gift')
+    const present=gifting?1:0
+    const send=phase==='gift-send'?(still?1:smooth(e/1.35)):phase==='gift-received'?1:0
     const leaving=phase==='return'&&!still ? smooth(e/1.38):0
     const listening=phase==='listen'&&!still
     const waving=phase==='goodbye' || phase==='invite'
@@ -216,6 +264,8 @@ async function createFigure(key) {
     const ask = posed ? 1.3 : (!still && waving) ? smooth(e/.3) : 0
     if (still) t=0
     const entrance = !still && phase==='opening' ? 1-smooth((e-1.01)/1.14) : 0
+    const arrive=still?1:smooth((e-1.01)/1.14)
+    const stride=key==='brewer'&&entrance>0?sin(e*17)*entrance:0
     const happy = !still && phase==='answer' && mood==='happy' ? pulse(e,.05,.55) : 0
     const oops = !still && phase==='answer' && mood==='oops' ? pulse(e,.05,.9) : 0
     // Reward choreography, 3–4 s per resident. DOM layers (flight path, wall, skyline) live in show.js.
@@ -257,13 +307,35 @@ async function createFigure(key) {
     const step=.038*Math.abs(sin(PI*5*(entrance+leaving)))
     root.position.set((key==='wind'?.06:.014)*sin(t*1.9)+.04*hop+.15*leaving+.05*guideSway,
         hover+jump+.038*entrance+step+.11*leaving,0)
+    if(key==='wind'&&phase==='opening'){
+      root.position.x+=.58*entrance
+      root.position.y+=.12*entrance+.04*pulse(e,1.85,.55)
+      root.rotation.z-=.35*entrance-.08*sin(e*9)*Math.exp(-4*Math.max(0,e-2.15))*smooth((e-2.15)/.15)
+      root.rotation.y+=PI*2*arrive
+    }
+    if(key==='brewer'&&phase==='opening'){
+      root.position.z-=.7*entrance
+      root.position.y+=.035*Math.abs(stride)
+      root.rotation.z+=.035*stride
+    }
+    if(gifting){
+      root.rotation.y=restAngle[key]+.035*sin(t*1.5)
+      root.rotation.x+=.09*send
+      root.rotation.z+=key==='wind'?.06*sin(e*2.6)*(phase==='gift'?1-send:0):0
+    }
     const bounce = (.011*sin(t*3.6)+.009*talking-.042*bow+.05*happy-.03*pulse(e,0,.12)*happy)*(key==='wind'?.3:1)
     root.scale.set(1-bounce*.35,1+bounce,1-bounce*.35).multiplyScalar((1-entrance*.2-.56*leaving)*scale)
-    rig({t,show,ask,talking,still,fly,guide,toast,push})
+    rig({t,show,ask:ask+(key==='gull'?.65*present:0),talking,still,fly,guide,toast,push:push+(key==='taoist'?.35*present+.3*send:0),present,send,stride})
+    if(key==='wind'){
+      const blink=still?0:pulse(t%3.8,2.7,.21)
+      const wink=gifting&&!still?pulse(e,1.05,.32):0
+      const tongue=phase==='gift'&&!still?window_(e,1.2,1.65,.14):0
+      uniforms.uPlay.value.set(Math.max(blink,wink),blink,tongue)
+    }
     animateProps(phase,e,still)
     // Eyes: periodic blinks plus a smoothed mood.
     if(face){
-      const target=still?{smile:posed?1:0,wow:0}:moodTarget(key,phase,mood,e)
+      const target=still?{smile:posed||gifting?1:0,wow:0}:gifting?{smile:1,wow:0}:moodTarget(key,phase,mood,e)
       const dt=Math.min(.1,Math.max(0,t-lastT));lastT=t
       const k=still||posed?1:Math.min(1,dt*9)
       expr.smile+=(target.smile-expr.smile)*k
@@ -280,7 +352,7 @@ async function createFigure(key) {
   pose(0,'rest',0,true)
   scene.updateMatrixWorld(true)
   try{
-    face=buildFace(key,source,view(),{
+    if(key!=='wind')face=buildFace(key,source,view(),{
       patch:m=>look.patch(m,key+':face'),
       anchor:target=>target.isSkinnedMesh?source.getObjectByName('Head'):null
     })
