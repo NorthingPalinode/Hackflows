@@ -132,7 +132,15 @@ def answer_round(key, index, texts, *, demo=False, chat=None, stop=None, topic=N
             return {"event": "cancelled"}
         reply = {"id": None, "text": text} if text else acknowledgement(key, "".join(heard))
     facts, card = knowledge(key, index, name, topic=topic)
+    # Keep the classification reply unchanged for routing and collection notes.
+    # A visitor can answer naturally without matching a branch, though. In that
+    # case the page still needs a short in-character acknowledgement before the
+    # knowledge card begins.
+    feedback = reply
+    if heard and not feedback.get("text"):
+        feedback = acknowledgement(key, "".join(heard))
     result = dict(event="answered", round=index, heard=heard, path=path, reply=reply,
+                  feedback=feedback if feedback.get("text") else None,
                   verdict=verdict, facts=facts, card=card)
     if topic and not topic.get("legacy"):
         result["cardData"] = dict(topic.get("cardData", {}))

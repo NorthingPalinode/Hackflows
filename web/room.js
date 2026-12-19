@@ -503,13 +503,16 @@ async function question(v){
   check(v)
   const card=cardFor(v.person,result.card)
   const facts=result.facts.length?result.facts:[{text:card.title}]
-  if(result.reply?.text){
+  // Every audible visitor answer gets an in-character response first. The
+  // backend supplies `feedback` for answers that do not match a scripted branch.
+  const feedback=result.feedback?.text?result.feedback:result.reply
+  if(feedback?.text){
     setWrapped($('said'),result.heard.join(' · ').slice(0,30))
     const verdict={near:'差一\n点点',right:'答对\n啦！',low:'再高\n一点',high:'再低\n一点',close:'很接\n近！'}[result.verdict]
     $('verdict').hidden=!verdict
     $('verdict').textContent=verdict||''
     actors?.mood(['low','high','near'].includes(result.verdict)?'oops':'happy')
-    await say(v,'answer',1,result.reply.text,facts[0].text)
+    await say(v,'answer',1,feedback.text,facts[0].text)
   }
   result.heard=[]
   actors?.mood('neutral')
