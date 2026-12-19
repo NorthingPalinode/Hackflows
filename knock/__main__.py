@@ -83,6 +83,7 @@ class Signal(threading.Event):
         self.checks = []
         self.latest = None
         self.displayed = None
+        self.ar = {}
         self.last_update = 0.
         self.turn = None
         self.heard = ""
@@ -98,6 +99,7 @@ class Signal(threading.Event):
         with self._gate:
             self.latest = None
             self.displayed = None
+            self.ar = {}
             self.checks = []
             self.heard = ""
             self.level = 0.
@@ -144,6 +146,14 @@ class Signal(threading.Event):
                 type(x) is int and 0 <= x <= 100 for x in raw)
             self.checks = list(raw) if valid else []
             self.last_update = time.monotonic()
+            ar = data.get("ar")
+            if isinstance(ar, dict):
+                waves, likes = ar.get("waves"), ar.get("likes")
+                palm = ar.get("palm")
+                if (type(waves) is int and waves >= 0 and type(likes) is int and likes >= 0
+                        and (palm is None or (isinstance(palm, list) and len(palm) == 3
+                                              and all(isinstance(x, (int, float)) for x in palm)))):
+                    self.ar = {"waves": waves, "likes": likes, "palm": palm}
             if (self.op=="booth" and marker=="live" and self.checks and 100 in self.checks
                     and isinstance(data.get("jpeg"),str) and data["jpeg"].startswith("/9j/")
                     and len(data["jpeg"])<1150000):
@@ -187,6 +197,8 @@ class Signal(threading.Event):
                     elif self.latest and str(self.serial)!=serial:
                         info.update(jpeg=self.latest,serial=self.serial)
                         self.displayed = self.latest, len(self.checks), self.last_update
+                if self.op == "booth" and self.ar:
+                    info["ar"] = dict(self.ar)
             return info
 
 

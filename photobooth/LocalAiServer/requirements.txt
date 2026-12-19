@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+python-multipart
+httpx
+pillow
+python-dotenv
+pytest
+paramiko

@@ -1,0 +1,89 @@
+# ==============================================================================
+# Hackflows / photobooth (.gitignore)
+# Scope: Unity 6 (URP) + Python FastAPI LocalAiServer + PineaCam Bridge
+# ==============================================================================
+
+# --- Secrets & Local Environment (NEVER COMMIT) ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# --- Unity 6 Generated & Local Cache Directories ---
+UnityApp/[Ll]ibrary/
+UnityApp/[Tt]emp/
+UnityApp/[Oo]bj/
+UnityApp/[Bb]uild/
+UnityApp/[Bb]uilds/
+UnityApp/[Ll]ogs/
+UnityApp/[Uu]ser[Ss]ettings/
+UnityApp/[Mm]emoryCaptures/
+UnityApp/[Rr]ecordings/
+UnityApp/Captures/
+UnityApp/Assets/AssetStoreTools*
+UnityApp/Assets/Plugins/Editor/JetBrains*
+
+# Visual Studio / Rider / VSCode generated files in UnityApp
+UnityApp/.vs/
+UnityApp/.vscode/
+UnityApp/.idea/
+UnityApp/*.csproj
+UnityApp/*.unityproj
+UnityApp/*.sln
+UnityApp/*.slnx
+UnityApp/*.suo
+UnityApp/*.tmp
+UnityApp/*.user
+UnityApp/*.userprefs
+UnityApp/*.pidb
+UnityApp/*.booproj
+UnityApp/*.svd
+UnityApp/*.pdb
+UnityApp/*.mdb
+UnityApp/*.opendb
+UnityApp/*.VC.db
+UnityApp/*.pidb.meta
+UnityApp/*.pdb.meta
+UnityApp/*.mdb.meta
+UnityApp/sysinfo.txt
+UnityApp/*.apk
+UnityApp/*.aab
+UnityApp/*.unitypackage
+UnityApp/*.app
+UnityApp/crashlytics-build.properties
+
+# Large local Unity package tarballs (e.g. MediaPipe 276.96 MB .tgz)
+downloads/
+*.tgz
+
+# --- 3D DCC Working Source Files ---
+*.blend
+*.blend1
+*.blend2
+
+# --- Python / FastAPI / Pytest ---
+venv/
+.venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# --- Runtime Output & Captured Photos (Keep output/.gitkeep only) ---
+LocalAiServer/output/*
+!LocalAiServer/output/.gitkeep
+LocalAiServer/output/captures/
+
+# --- Logs & OS Junk ---
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

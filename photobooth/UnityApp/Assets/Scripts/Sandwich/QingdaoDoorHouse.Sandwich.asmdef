@@ -1,0 +1,24 @@
+{
+    "name": "QingdaoDoorHouse.Sandwich",
+    "rootNamespace": "QingdaoDoorHouse.Sandwich",
+    "references": [
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.InputSystem",
+        "Mediapipe.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.github.homuler.mediapipe",
+            "expression": "",
+            "define": "HAS_MEDIAPIPE_UNITY_PLUGIN"
+        }
+    ],
+    "noEngineReferences": false
+}

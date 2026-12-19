@@ -7,9 +7,10 @@ if __name__ != "__main__":
     import json
     import os
     import select
-    from .sensors import (DoubleKnock, Gesture, principal_hand, hand_shape, arrival_summary,
-                          board_colour, photo_signs, hands_in, faces_in, safe_image)
-    from .party import ACTION, HOLD, Booth, same_group, split_party, privacy_masks
+    from .sensors import (DoubleKnock, Gesture, PhotoBooth, principal_hand, hand_shape,
+                          arrival_summary, board_colour, photo_signs, hands_in, faces_in,
+                          safe_image)
+    from .party import ACTION, HOLD, same_group, split_party, privacy_masks
 
 
 class VisualTurn:
@@ -17,7 +18,7 @@ class VisualTurn:
         self.op = op
         self.started = None
         self.tracker = Gesture(op)
-        self.booth = Booth() if op == "booth" else None
+        self.booth = PhotoBooth() if op == "booth" else None
         self.frames = []
         self.colours = []
         self.poses = []
@@ -68,18 +69,7 @@ class VisualTurn:
                 self.scout_since = None
                 packet["marker"] = "center" if boxes else "ready"
         elif self.booth:
-            state=self.booth.feed(boxes,signs,now)
-            if state=="timeout":
-                if self.op == "idle":
-                    self.booth = Booth()
-                    packet["marker"] = "ready"
-                else:
-                    packet["result"]={"event":"timeout"}
-            else:
-                packet.update(marker=state,checks=list(reversed(self.booth.progress)))
-                if self.op == "idle" and state == "live" and not self.captured:
-                    self.captured = True
-                    packet["candidate"] = True
+            packet.update(self.booth.observe(boxes,hands,signs,w,h,now))
         elif self.op in ("fist","palm","wave","push","ok"):
             xy=principal_hand(hands,w,h,self.last_hand)
             self.last_hand=xy or None
@@ -145,8 +135,8 @@ def run_stage():
             if frame is None:
                 raise RuntimeError("No camera frame")
             boxes=faces_in(face,frame)
-            signs=photo_signs(model,frame,boxes) if turn.booth and turn.booth.approved is None else []
-            hands=hands_in(model,frame) if op in ("party","fist","palm","ok","push","wave","idle") else []
+            hands=hands_in(model,frame) if op in ("party","booth","fist","palm","ok","push","wave","idle") else []
+            signs=photo_signs(model,frame,boxes,hands) if turn.booth and turn.booth.approved is None else []
             colour=board_colour(frame,boxes) if op=="party" else ""
             data=turn.update(boxes,hands,signs,colour,640,480,time.monotonic())
             if mic is not None:

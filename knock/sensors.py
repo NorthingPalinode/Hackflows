@@ -325,13 +325,13 @@ def marks_for_photo(marks, w, h):
     return [(xy[9][0]/w,xy[9][1]/h) for xy in marks if hand_shape(xy)[0]=="peace"]
 
 
-def photo_signs(model, frame, boxes):
+def photo_signs(model, frame, boxes, marks=None):
     """Recover small hands near each face in a group using a second, closer crop."""
     group,_=split_party(boxes)
     w,h = frame.width(),frame.height()
     if not 1<=len(group)<=3:
         return []
-    signs = marks_for_photo(hands_in(model,frame),w,h)
+    signs = marks_for_photo(hands_in(model,frame) if marks is None else marks,w,h)
     for i,(cx,cy,fw,fh) in enumerate(group):
         if i in hands_to_faces(group,signs):
             continue
@@ -346,9 +346,96 @@ def photo_signs(model, frame, boxes):
     return signs
 
 
-def send_state(marker, checks=(), jpeg=None):
+class PhotoBooth(Booth):
+    """Sandwich AR gestures share the existing detector and V-sign consent gate.
+
+    Work in raw camera coordinates (y down). Send the current selection, not
+    one-shot events, so a missed feedback poll cannot lose a wave or a like.
+    """
+    def __init__(self):
+        super().__init__()
+        self.waves = self.likes = 0
+        self.wave_path = []
+        self.wave_after = self.like_after = 0.
+        self.like_start = self.palm = None
+        self.palm_seen = 0.
+
+    def _gestures(self, marks, w, h, now):
+        palms, upright, thumb = [], [], False
+        for p in marks:
+            shape, size = hand_shape(p)
+            if not size or shape == "peace" or not (0 < p[9][0] < w and 0 < p[9][1] < h):
+                continue
+            def extended(i):
+                return math.dist(p[i], p[0]) > math.dist(p[i-3], p[0]) * 1.32
+            dx, dy = p[12][0]-p[0][0], p[12][1]-p[0][1]
+            if all(extended(i) for i in (8,12,16)):
+                if abs(dx) >= abs(dy)*.75 and dy <= abs(dx)*.35:
+                    palms.append((size, p))
+                elif -dy > abs(dx)*.9 and extended(20):
+                    upright.append((size, p[9][0]/w))
+            elif (p[4][1] < min(p[3][1], p[5][1], p[9][1]) - .18*size
+                  and math.dist(p[4],p[9]) > .75*size
+                  and all(math.dist(p[i],p[0]) < 1.14*math.dist(p[i-2],p[0]) for i in (8,12,16,20))):
+                thumb = True
+
+        if palms:
+            _, p = max(palms, key=lambda item:item[0])
+            anchor = [(.45*p[9][i]+.30*p[5][i]+.25*p[0][i])/dim for i,dim in enumerate((w,h))]
+            anchor[1] -= .035
+            span = math.hypot((p[12][0]-p[0][0])/w, (p[12][1]-p[0][1])/h)
+            anchor.append(max(.85, min(1.25, span/.28)))
+            if self.palm and now-self.palm_seen < .35:
+                k = 1-math.exp(-14*(now-self.palm_seen))
+                anchor = [old+k*(new-old) for old,new in zip(self.palm,anchor)]
+            self.palm = [round(v,4) for v in anchor]
+            self.palm_seen = now
+        elif now-self.palm_seen > .8:
+            self.palm = None
+
+        if upright and now >= self.wave_after:
+            x = max(upright)[1]
+            if self.wave_path and abs(x-self.wave_path[-1][1]) > .25:
+                self.wave_path.clear()
+            self.wave_path = [(t,u) for t,u in self.wave_path if now-t <= .65]
+            self.wave_path.append((now,x))
+            xs = [u for _,u in self.wave_path]
+            if len(xs) >= 3 and max(xs)-min(xs) >= .16:
+                self.waves += 1
+                self.wave_after = now+1.8
+                self.wave_path.clear()
+        else:
+            self.wave_path.clear()
+
+        if not thumb:
+            self.like_start = None
+        elif self.like_start is None:
+            self.like_start = now
+        elif now >= self.like_after and now-self.like_start >= .55:
+            self.likes += 1
+            self.like_after = now+1.8
+            self.like_start = float("inf")  # release before another selection
+
+    def observe(self, boxes, marks, signs, w, h, now):
+        was_live = self.approved is not None
+        gap = self.last is not None and now-self.last > .45
+        state = self.feed(boxes, signs, now)
+        if state == "timeout":
+            return {"result":{"event":"timeout"}}
+        if state in ("center","crowd") or gap or (was_live and state != "live"):
+            self.palm = self.like_start = None
+            self.wave_path.clear()
+        if state in ("ready", "consenting", "live"):
+            self._gestures(marks,w,h,now)
+        return {"marker":state, "checks":list(reversed(self.progress)),
+                "ar":{"waves":self.waves,"likes":self.likes,"palm":self.palm}}
+
+
+def send_state(marker, checks=(), jpeg=None, ar=None):
     # No image is ever sent during headcount or while asking for agreement.
     data = {"marker":marker, "checks":list(reversed(checks))}
+    if ar is not None:
+        data["ar"] = ar
     if marker=="live" and jpeg:
         data["jpeg"] = base64.b64encode(jpeg).decode("ascii")
     print("KNOCK_POSE "+json.dumps(data,separators=(",",":")),flush=True)
@@ -365,7 +452,7 @@ def safe_image(image, masks):
 def see(action, seconds=ACTION):
     from maix import camera,nn
     headcount = action=="party"
-    booth = Booth() if action=="booth" else None
+    booth = PhotoBooth() if action=="booth" else None
     faces = nn.YOLOv8(model="/root/models/yolov8n_face.mud",dual_buff=False) if headcount or booth else None
     hands = None if headcount else nn.HandLandmarks(model="/root/models/hand_landmarks.mud")
     fmt = (faces or hands).input_format()
@@ -395,13 +482,15 @@ def see(action, seconds=ACTION):
                 continue
             if booth:
                 boxes = faces_in(faces,frame)
-                signs = photo_signs(hands,frame,boxes) if booth.approved is None else []
-                state = booth.feed(boxes,signs,now)
-                if state=="timeout":
+                marks = hands_in(hands,frame) if booth.approved is None else []
+                signs = photo_signs(hands,frame,boxes,marks) if booth.approved is None else []
+                packet = booth.observe(boxes,marks,signs,640,480,now)
+                if "result" in packet:
                     break
+                state = packet["marker"]
                 if now-last_update>=(.052 if state=="live" else .085) or state!="live" and last_state=="live":
                     jpeg = safe_image(frame,booth.background) if state=="live" else None
-                    send_state(state,booth.progress,jpeg)
+                    send_state(state,booth.progress,jpeg,packet["ar"])
                     last_update = now
                     last_state = state
                 continue

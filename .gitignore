@@ -9,3 +9,7 @@ dist/
 .env
 .env.*
 node_modules/
+
+# Local handoff originals. The integrated Unity sources live in photobooth/.
+/Hackflows_AR_PhotoBooth_Pack/
+/Hackflows_AR_PhotoBooth_Pack.zip

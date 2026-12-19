@@ -5,7 +5,7 @@ import threading
 import time
 
 from .board import Busy, ROOT
-from .sensors import DoubleKnock, Gesture, marks_for_photo, principal_hand
+from .sensors import DoubleKnock, Gesture, PhotoBooth, marks_for_photo, principal_hand
 from .sensors import accent_colour, arrival_summary
 from .party import ACTION, HOLD, Booth
 
@@ -162,7 +162,7 @@ class DesktopSensors:
             camera.set(cv2.CAP_PROP_FRAME_WIDTH,width)
             camera.set(cv2.CAP_PROP_FRAME_HEIGHT,height)
             tracker = Gesture(action)
-            booth = Booth() if action=="booth" else None
+            booth = PhotoBooth() if action=="booth" else None
             face = cv2.FaceDetectorYN.create(str(MODELS/"yunet.onnx"),"",(width,height),.66,.35,60) \
                 if action in ("party","booth") else None
             previous,start,end = None,None,None
@@ -186,15 +186,17 @@ class DesktopSensors:
                             return arrival_summary(samples,palette)
                         continue
                 marks = []
-                if not booth or booth.approved is None:
+                if not booth or booth.approved is None or action == "booth":
                     rgb = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                     found = self.detector.detect_for_video(rgb,int(time.monotonic()*1000))
                     marks = [[(p.x*w,p.y*h) for p in points] for points in found.hand_landmarks]
                 if booth:
-                    state=booth.feed(boxes,marks_for_photo(marks,w,h),now)
-                    if state=="timeout":
+                    signs = marks_for_photo(marks, w, h) if booth.approved is None else []
+                    packet = booth.observe(boxes, marks, signs, w, h, now)
+                    if "result" in packet:
                         break
-                    data={"marker":state,"checks":list(reversed(booth.progress))}
+                    state=packet["marker"]
+                    data={"marker":state,"checks":packet["checks"],"ar":packet["ar"]}
                     if state=="live":
                         for x,y,bw,bh in booth.background:
                             cv2.rectangle(frame,(int(x*w),int(y*h)),(int((x+bw)*w),int((y+bh)*h)),(0,0,0),-1)
