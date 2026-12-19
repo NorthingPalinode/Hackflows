@@ -70,6 +70,21 @@ namespace QingdaoDoorHouse.EditorTools
             }
         }
 
+        /// <summary>
+        /// Desktop-launcher entry point. Opens the prepared scene and enters Play
+        /// mode so a double-click starts the AR booth without an editor click.
+        /// </summary>
+        public static void LaunchSandwichDemo()
+        {
+            if (!File.Exists(Path.Combine(Directory.GetCurrentDirectory(), DemoScenePath.Replace('/', Path.DirectorySeparatorChar))))
+            {
+                if (!BuildAndSaveSandwichDemoScene()) return;
+            }
+
+            EditorSceneManager.OpenScene(DemoScenePath, OpenSceneMode.Single);
+            EditorApplication.delayCall += () => EditorApplication.isPlaying = true;
+        }
+
         private static bool BuildAndSaveSandwichDemoScene()
         {
             // Ensure newly synced .glb and .png assets are imported before binding

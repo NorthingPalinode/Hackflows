@@ -42,7 +42,7 @@ rem Unity is optional in this checkout. Open the project when a Unity 6 editor i
 set "UNITY_EXE="
 for /f "delims=" %%U in ('powershell.exe -NoProfile -Command "$c=@('C:\Program Files\Unity\Hub\Editor\6000.0.85f2\Editor\Unity.exe'); foreach($x in $c){ if(Test-Path -LiteralPath $x){ Write-Output $x; break } }"') do set "UNITY_EXE=%%U"
 if defined UNITY_EXE (
-  start "Hackflows Unity AR" "%UNITY_EXE%" -projectPath "%ROOT%photobooth\UnityApp"
+  start "Hackflows Unity AR" "%UNITY_EXE%" -projectPath "%ROOT%photobooth\UnityApp" -executeMethod QingdaoDoorHouse.EditorTools.SandwichDemoMenu.LaunchSandwichDemo
 ) else (
   echo Unity 6000.0.85f2 was not found. The web flow will use its built-in AR-safe fallback.
 )
