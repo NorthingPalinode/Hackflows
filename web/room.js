@@ -15,7 +15,7 @@ const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const effects=ambience($('fx'))
 const visual=import('./actor.js').then(m=>m.stage($('model'),$('actor'))).catch(()=>null)
 const cancelled=Symbol('cancelled')
-const titles={demo:'自动彩排 · 无采集',manual:'手动彩排 · 无采集',desktop:'本机互动',board:'松果 CAM'}
+const titles={demo:'自动彩排 · 无采集',manual:'手动彩排 · 无采集',desktop:'本机互动',board:'松果 CAM',hardware:'机关联调 · 无音视频采集'}
 let station,actors,visit,paused,group,auto=false,speed=1,nextKey,phase='boot',noticeTimer,typing,litArt,finishLine=()=>{}
 const label=()=>titles[station.mode==='demo'&&!auto?'manual':station.mode]
 // Camera and photo choices belong to the whole group, not one resident.
@@ -52,6 +52,7 @@ function enter(name,index){
   $('door').hidden=!['door','knockback','opening','return','paused'].includes(name)
   $('stageTouch').hidden=$('welcome').hidden=name!=='door'
   $('notebook').hidden=!['stamp','finale'].includes(name)
+  $('giftPanel').hidden=name!=='gift'
   if($('notebook').hidden){$('notebook').replaceChildren();$('notebook').classList.remove('zoomCode')}
   $('mini').hidden=!visit?.camera||studio||['offer','stamp','finale','return','opening','knockback','reward'].includes(name)
   $('mirror').hidden=!studio
@@ -723,9 +724,38 @@ async function photo(v){
   }
 }
 
+async function giveGift(v){
+  v.camera?.close();v.camera=null
+  enter('gift',4)
+  actors?.mood('happy')
+  const button=$('claimGift')
+  const message=$('giftMessage')
+  message.textContent='点击领取，礼物会从下方取礼口送出。'
+  button.textContent='领取礼物'
+  button.disabled=false
+  source('赠礼 · 领取你的青岛小礼物')
+  // Only an explicit claim releases a real gift. Demo may advance itself.
+  await step(v,v.demo&&auto?1800:0,{skip:'claim'})
+  check(v)
+  button.disabled=true
+  button.textContent='正在发放…'
+  message.textContent='礼物正在送出，请稍候。'
+  const result=await request(v,'gift',{},12000)
+  check(v)
+  const state=result.gift?.state
+  message.textContent=state==='completed'?'请从下方取礼口领取礼物。':
+    state==='uncertain'?'发放状态待确认，请联系工作人员，不要重复领取。':
+    state==='unavailable'?'礼物机关暂不可用，请联系工作人员。':'赠礼演示完成。'
+  button.textContent='继续查看手账'
+  button.disabled=false
+  await step(v,v.demo&&auto?2200:0,{skip:'continue'})
+  check(v)
+  button.disabled=true
+}
+
 async function finish(v){
   v.camera?.close();v.camera=null
-  const result=await request(v,'stamp')
+  const result=await request(v,'stamp',{},12000)
   check(v)
   group.met=result.session.met
   group.cards=result.session.cards
@@ -733,7 +763,7 @@ async function finish(v){
   group.next=result.next
   v.sealed=true
   actors?.mood('happy')
-  enter('stamp',4)
+  enter('stamp',5)
   album(station,group)
   travelPage(v.person,group)
   source('电子手账 · 不含照片')
@@ -750,13 +780,13 @@ async function finish(v){
   await wait(v,motion.matches?2500:5600,true)
   if(result.finale){
     source(label())
-    await say(v,'last',5,v.person.lines.finale)
+    await say(v,'last',6,v.person.lines.finale)
     await ending(v)
     return
   }
   source(label())
-  await say(v,'refer',5,v.person.lines['refer.'+result.next])
-  await say(v,'goodbye',5)
+  await say(v,'refer',6,v.person.lines['refer.'+result.next])
+  await say(v,'goodbye',6)
   facade(station,group)
   enter('return')
   await wait(v,motion.matches?160:1860)
@@ -803,6 +833,7 @@ async function cycle(instant=false,resume=null){
     if(!v.photoStarted)await gesture(v)
     await photo(v)
     check(v)
+    await giveGift(v)
     await finish(v)
   }catch(e){
     if(visit!==v||e===cancelled)return
@@ -850,6 +881,7 @@ $('stageTouch').onclick=knock
 $('album').onclick=()=>modal('book')
 $('volume').onclick=toggleSound
 $('action').onclick=()=>visit?.send?.('skip')
+$('claimGift').onclick=()=>visit?.send?.()
 $('card').onclick=e=>{if(e.target.closest('#collect'))visit?.send?.('collect')}
 for(const [i,button] of [...$('choices').children].entries())button.onclick=()=>visit?.send?.(i)
 addEventListener('pagehide',()=>{if(station)reset(false)})
@@ -873,6 +905,11 @@ addEventListener('keydown',event=>{
   else if(key==='m')toggleSound()
   else if(key==='b')modal('book')
   else if(key===' '||key==='enter'){
+    if(phase==='gift'){
+      // Generic skip keys must not accidentally claim a physical gift.
+      if(document.activeElement!==$('claimGift'))event.preventDefault()
+      return
+    }
     if(key==='enter'&&document.activeElement.matches('button'))return
     event.preventDefault()
     if(phase==='door')knock()

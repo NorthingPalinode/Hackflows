@@ -100,7 +100,7 @@ export function album({script,ring},group,now){
 }
 
 export function steps(index,round){
-  const labels=['出场','聊天','动作','合影','盖章','告别']
+  const labels=['出场','聊天','动作','合影','赠礼','盖章','告别']
   const dots=[0,1,2].map(i=>`<i class="${i<=round?'filled':''}"></i>`).join('')
   document.getElementById('steps').innerHTML=labels.map((label,i)=>
     `<span class="${i<index?'done':i===index?'on':''}">${label}${i===1&&index===1?'<em>'+dots+'</em>':''}</span>`).join('')

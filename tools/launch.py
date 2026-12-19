@@ -12,6 +12,7 @@ import webbrowser
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from knock.__main__ import APP, config, device, parser, serve
+from knock.gifts import configured_gifts
 
 
 def running(port, mode):
@@ -60,6 +61,8 @@ def main():
     mode, port = config(args)
     print(f"http://127.0.0.1:{port}/")
     if running(port, mode):
+        if args.servo_port:
+            sys.exit("服务已在运行。请先关闭旧服务，再带 --servo-port 重启以启用机关。")
         open_stage(port, mode)
         return
     if mode == "desktop":
@@ -67,15 +70,16 @@ def main():
         from knock.desktop import HANDS, MODELS
         if not HANDS.is_file() or not (MODELS / "yunet.onnx").is_file():
             sys.exit("缺少离线感知模型。请先按 README 的重装说明准备好模型。")
-    if mode!="demo":
+    if mode in ("board", "desktop"):
         from knock.dialogue import ASR, SILERO
         from knock.local_chat import WEIGHTS, EXE
         if not all(p.is_file() for p in [ASR/"model.int8.onnx",ASR/"tokens.txt",SILERO,EXE,WEIGHTS]):
             print("离线对话模型不完整，当前只能使用部分互动功能。请按 README 安装本机模型。")
     sensors = device(args)
+    gifts = configured_gifts(args, mode)
     print("F1 查看展台操作。关闭展台会停止采集，在终端按 Ctrl+C 结束服务。")
     threading.Thread(target=open_stage, args=(port, mode), daemon=True).start()
-    serve(port, sensors, mode)
+    serve(port, sensors, mode, gifts=gifts)
 
 
 if __name__ == "__main__":

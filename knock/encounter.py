@@ -128,6 +128,7 @@ class Visit:
     motion: str | None = None
     note: int = 2
     receipt: dict | None = None
+    gift: dict | None = None
     # Branch tag (never words) that the next resident may retell.
     relay_tag: str | None = None
     # Snapshot at the door: the referrer's tag; the composed line after party.

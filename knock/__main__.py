@@ -2,6 +2,7 @@
 import argparse
 import array
 import json
+import os
 import re
 import threading
 import time
@@ -14,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .board import BoardLink, Busy, ROOT
 from .dialogue import answer_round, clean
 from .encounter import Session, Visit
+from .gifts import configured_gifts
 from .preview import Preview
 from .script import RING, SCRIPTS
 
@@ -174,10 +176,11 @@ class Station:
     IDLE_SECONDS = 15 * 60  # abandoned in the middle of a visit
     RELEASE_SECONDS = 3  # a closing preview hands the board back within this
 
-    def __init__(self, board=None, mode=None, conversation=None):
+    def __init__(self, board=None, mode=None, conversation=None, gifts=None):
         self.board = board
         self.mode = mode or ("board" if board else "demo")
         self.conversation = conversation
+        self.gifts = gifts
         self.visits = OrderedDict()
         self.sessions = OrderedDict()
         self.active = {}
@@ -265,6 +268,7 @@ class Station:
                          lastMotion=last.motion if last else None,
                          completed=sum(len(group.stamps) for group in self.sessions.values()))
         return dict(app=APP, mode=self.mode, online=self.online, state=state,
+                    gifts=self.gifts.status() if self.gifts else {"enabled": False},
                     preview=self.mode != "demo" and (isinstance(self.board, BoardLink) or hasattr(self.board, "stream")),
                     conversation=getattr(self.conversation, "capability", "off"),
                     dialogueEngine=getattr(getattr(self.conversation, "chat", None), "backend", "off"),
@@ -304,7 +308,7 @@ class Station:
     def act(self, action, key, session, resident=None, round=None, choice=None):
         key = str(uuid.UUID(key))
         sid = str(uuid.UUID(session))
-        if resident is not None and (action not in ("demo", "tap") or self.mode != "demo" or resident not in SCRIPTS):
+        if resident is not None and (action not in ("demo", "tap") or self.mode not in ("demo", "hardware") or resident not in SCRIPTS):
             raise ValueError("Invalid rehearsal")
         if action == "talk" and (type(round) is not int or not 0 <= round <= 2):
             raise ValueError("Invalid round")
@@ -366,6 +370,19 @@ class Station:
                 if self.viewer and self.viewer.key == key:
                     self.viewer.close()
                 return group.stamp(visit)
+            if action == "gift":
+                if visit.receipt and visit.gift is None:
+                    raise ValueError("Gift stage has ended")
+                if self.viewer and self.viewer.key == key:
+                    self.viewer.close()
+                group.commit(visit)
+                if visit.gift is None:
+                    # Retain the result on this visit, including failures. HTTP
+                    # retries must not repeat a physical action.
+                    visit.gift = {"state": "disabled"}
+                    if self.mode != "demo" and visit.entry != "demo" and self.gifts:
+                        visit.gift = self.gifts.dispense(visit.resident)
+                return {"event": "gift", "gift": dict(visit.gift)}
             if visit.receipt or action not in {"listen", "party", "talk", "gesture", "booth"}:
                 raise ValueError("Invalid action")
             if action != "listen":
@@ -565,13 +582,13 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(result)
 
 
-def serve(port=8765, board=None, mode=None, *, dialogue=None):
+def serve(port=8765, board=None, mode=None, *, dialogue=None, gifts=None):
     with StationServer(("127.0.0.1", port), Handler) as server:
         from .dialogue import Conversation
         if board and dialogue is None:
             dialogue = Conversation()
             threading.Thread(target=dialogue.prepare,daemon=True).start()
-        server.station = Station(board, mode, dialogue)
+        server.station = Station(board, mode, dialogue, gifts)
         if isinstance(board, BoardLink):
             threading.Thread(target=board.reconnect, daemon=True).start()
         print(f"http://127.0.0.1:{server.server_port}/  {server.station.mode}", flush=True)
@@ -587,6 +604,8 @@ def serve(port=8765, board=None, mode=None, *, dialogue=None):
                 board.close()
             if dialogue:
                 dialogue.close()
+            if gifts:
+                gifts.close()
 
 
 def parser():
@@ -595,14 +614,17 @@ def parser():
     group = cli.add_mutually_exclusive_group()
     group.add_argument("--board", action="store_true", help="Use PineaCAM for sound and gestures")
     group.add_argument("--desktop", action="store_true", help="Enable local microphone and camera gestures")
+    group.add_argument("--hardware-test", action="store_true", help="USB servo test station without camera or dialogue models")
     cli.add_argument("--host", default="10.6.178.1")
     cli.add_argument("--camera", type=int, default=0)
+    cli.add_argument("--servo-port", default=os.environ.get("KNOCK_SERVO_PORT"),
+                     help="UNO USB serial port, e.g. COM3; omitted means no physical gifts")
     return cli
 
 
 def config(args):
-    mode = "board" if args.board else "desktop" if args.desktop else "demo"
-    return mode, args.port or {"demo":8765, "desktop":8766, "board":8767}[mode]
+    mode = "board" if args.board else "desktop" if args.desktop else "hardware" if getattr(args, "hardware_test", False) else "demo"
+    return mode, args.port or {"demo":8765, "desktop":8766, "board":8767, "hardware":8767}[mode]
 
 
 def device(args):
@@ -619,4 +641,5 @@ def device(args):
 if __name__ == "__main__":
     args = parser().parse_args()
     mode, port = config(args)
-    serve(port, device(args), mode)
+    gifts = configured_gifts(args, mode)
+    serve(port, device(args), mode, gifts=gifts)
