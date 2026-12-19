@@ -53,7 +53,9 @@ namespace QingdaoDoorHouse.Sandwich
 
         [Header("Expo Safety Switch (keep false during development/tests)")]
         [Tooltip("False (default) = never touches LocalAiServer/output. True = atomically publish fallback/direct photos to output/latest_photo.png for the print booth.")]
-        [SerializeField] private bool publishDirectPhotoToPrintOutput = false;
+        // AR capture mode publishes its direct result so the Hackflows web flow can
+        // display the same Unity keepsake without reopening the camera.
+        [SerializeField] private bool publishDirectPhotoToPrintOutput = true;
 
         [Header("Timing")]
         [SerializeField] private float countdownDurationSec = 3f;

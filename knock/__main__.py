@@ -334,6 +334,27 @@ class Station:
             current = self.active.get(key)
             return current.hints(serial) if current else {"marker": ""}
 
+    def ar_photo_metadata(self):
+        path = ROOT / "photobooth" / "LocalAiServer" / "output" / "latest_photo.png"
+        try:
+            stat = path.stat()
+            if stat.st_size > 128:
+                return {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
+        except OSError:
+            pass
+        return {"mtime_ns": 0, "size": 0}
+
+    def ar_photo(self, after=0):
+        """Return a newer Unity AR keepsake, if the optional booth wrote one."""
+        path = ROOT / "photobooth" / "LocalAiServer" / "output" / "latest_photo.png"
+        try:
+            stat = path.stat()
+            if stat.st_mtime_ns > after and stat.st_size > 128:
+                return path.read_bytes()
+        except OSError:
+            pass
+        return None
+
     def _background_photo(self, key, visit, jpeg, count):
         """Start the paid image call after a qualifying pose from the idle preview.
 
@@ -700,6 +721,18 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/api/feedback/"):
             serial = parse_qs(urlsplit(self.path).query).get("n",[None])[0]
             self.respond(self.server.station.feedback(path.removeprefix("/api/feedback/"), serial))
+        elif path == "/api/ar-photo":
+            try:
+                after = int(parse_qs(urlsplit(self.path).query).get("after", ["0"])[0])
+            except (TypeError, ValueError):
+                after = 0
+            image = self.server.station.ar_photo(after)
+            if image:
+                self.respond(image, kind="image/png")
+            else:
+                self.respond({"event": "pending"}, 404)
+        elif path == "/api/ar-photo-meta":
+            self.respond(self.server.station.ar_photo_metadata())
         else:
             try:
                 file = asset(path)

@@ -155,8 +155,10 @@ namespace QingdaoDoorHouse.Sandwich
 
         private void Awake()
         {
-            // Phase 4 lock-on: old scenes saved without this field must still start in strict PineaCam mode.
-            strictPineaCamOnly = true;
+            // The optimized AR launcher may run beside the main capture station.
+            // Prefer PineaCam, then fall back to a local webcam so the two flows
+            // never fight over one physical camera.
+            strictPineaCamOnly = false;
             if (pineaCamPollFps < 12f || pineaCamPollFps > 30f)
             {
                 pineaCamPollFps = 24f;

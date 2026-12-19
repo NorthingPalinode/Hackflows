@@ -93,10 +93,11 @@ namespace QingdaoDoorHouse.EditorTools
             SandwichCameraInput camInput = rigGo.AddComponent<SandwichCameraInput>();
             camInput.EnableStandaloneHotkey = false;
             rigGo.AddComponent<MediaPipeSelfieSegmenter>();
-            // Ensure the camera input is locked to PineaCam (Phase 4 strict mode default).
+            // Prefer PineaCam, but allow the optimized two-flow launcher to fall
+            // back to a local webcam when the main station owns the CAM.
             SerializedObject camSo = new SerializedObject(camInput);
             SerializedProperty strictProp = camSo.FindProperty("strictPineaCamOnly");
-            if (strictProp != null) strictProp.boolValue = true;
+            if (strictProp != null) strictProp.boolValue = false;
             SerializedProperty pollProp = camSo.FindProperty("pineaCamPollFps");
             if (pollProp != null) pollProp.floatValue = 24f;
             camSo.ApplyModifiedPropertiesWithoutUndo();

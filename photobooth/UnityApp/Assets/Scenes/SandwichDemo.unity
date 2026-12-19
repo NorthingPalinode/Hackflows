@@ -373,7 +373,7 @@ MonoBehaviour:
   localAiBaseUrl: http://127.0.0.1:8000
   photoTimeoutSec: 18
   talkTimeoutSec: 2.5
-  publishDirectPhotoToPrintOutput: 0
+  publishDirectPhotoToPrintOutput: 1
   countdownDurationSec: 3
   shutterFlashDurationSec: 0.25
   directInstantDelaySec: 0.3
@@ -625,7 +625,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   pineaCamFrameUrl: http://127.0.0.1:8768/frame.jpg
   preferPineaCamOnStart: 1
-  strictPineaCamOnly: 1
+  strictPineaCamOnly: 0
   mirrorHorizontally: 1
   pineaCamPollFps: 24
   autoFallbackSeconds: 1.5

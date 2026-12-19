@@ -13,12 +13,15 @@ const $=id=>document.getElementById(id)
 const body=document.body
 const params=new URLSearchParams(location.search)
 const demoVoice=params.get('voice')==='1'
+const arMode=params.get('ar')==='1'
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const effects=ambience($('fx'))
 const visual=import('./actor.js').then(m=>m.stage($('model'),$('actor'))).catch(()=>null)
 const cancelled=Symbol('cancelled')
 const titles={demo:'自动彩排 · 无采集',manual:'手动彩排 · 无采集',desktop:'本机互动',board:'松果 CAM',hardware:'机关联调 · 无音视频采集'}
 let station,actors,visit,paused,group,auto=false,speed=1,nextKey,phase='boot',noticeTimer,typing,litArt,finishLine=()=>{}
+const AUTO_MS=3000
+const rehearsalAuto=()=>station?.mode==='demo'&&auto
 const label=()=>titles[station.mode==='demo'&&!auto?'manual':station.mode]
 // Camera and photo choices belong to the whole group, not one resident.
 const fresh=()=>({id:crypto.randomUUID(),met:[],stamps:{},cards:[],next:null,noCamera:false,noPhoto:false})
@@ -52,7 +55,7 @@ function enter(name,index){
   if(preview)visit.camera.show()
   body.toggleAttribute('data-studio',studio)
   $('door').hidden=!['door','knockback','opening','return','paused'].includes(name)
-  $('stageTouch').hidden=$('welcome').hidden=name!=='door'
+  $('stageTouch').hidden=$('welcome').hidden=name!=='door'||auto
   $('notebook').hidden=!['stamp','finale'].includes(name)
   $('giftPanel').hidden=name!=='gift'
   if($('notebook').hidden){$('notebook').replaceChildren();$('notebook').classList.remove('zoomCode')}
@@ -66,8 +69,9 @@ function enter(name,index){
   $('listening').hidden=name!=='listen'
   if(name!=='listen')$('words').textContent=''
   if(name!=='fact')$('card').hidden=true
-  $('action').hidden=name!=='action'
+  $('action').hidden=name!=='action'||rehearsalAuto()
   $('consent').hidden=name!=='offer'
+  $('claimGift').hidden=rehearsalAuto()
   $('steps').hidden=index==null
   if(index!=null)steps(index,visit.round)
   if(name!=='listen')delete body.dataset.hearing
@@ -228,7 +232,7 @@ function knock(){
 }
 
 async function setupCamera(v){
-  if(!v.demo&&station.preview&&station.online&&!v.noCamera&&!group.noCamera&&!v.photoStarted){
+  if(!arMode&&!v.demo&&station.preview&&station.online&&!v.noCamera&&!group.noCamera&&!v.photoStarted){
     v.viewPending=true
     const result=await request(v,'view').catch(()=>null)
     check(v)
@@ -277,7 +281,7 @@ async function door(v,instant){
     const automatic=v.demo&&auto
     if(live)source(label()+' · 正在准备麦克风')
     else if(!v.demo)source('麦克风暂时没接上 · 也可以轻触门环两次')
-    const delay=instant?240:group.next?7300:5400
+    const delay=instant?240:automatic?AUTO_MS:group.next?7300:5400
     const result=v.pendingTap?{event:'tap'}:await step(v,live?105500:automatic?delay:v.demo?0:9500,{
       op:live?'listen':null,skip:'tap',
       tick:automatic?elapsed=>{
@@ -365,6 +369,11 @@ const dwell=text=>Math.max(2800,1200+Array.from(text).length*200)
 // Use absolute times: typing, card reading and gestures may already have taken
 // part (or all) of this line. Only silent lines need the text reading timer.
 async function waitLine(v,line,{minimum=0,fallback=line.fallback}={}){
+  if(rehearsalAuto()){
+    await wait(v,AUTO_MS,true)
+    v.voice?.skip()
+    return {event:'timeout'}
+  }
   const until=line.ended.then(end=>Math.max(minimum,end==null?fallback:end+120))
   const action=await step(v,0,{until,skip:'skip'})
   check(v)
@@ -456,7 +465,7 @@ async function listen(v,item){
   if(!v.demo)source('声音只在本机识别 · 不保存')
   let result
   if(v.demo){
-    const duration=auto?5100:18000
+    const duration=auto?AUTO_MS:18000
     result=await step(v,duration,{skip:2,tick:elapsed=>{
       const count=auto?Math.max(0,Math.floor((elapsed-560)*item.demo.length/3050)):0
       listenFeedback(v,{marker:auto&&count?'speaking':'ready',heard:item.demo.slice(0,count),
@@ -591,7 +600,7 @@ async function gesture(v){
   if(!v.demo)source(label()+' · 准备识别手势')
   enter('action',2)
   const instruction=writeLine(v,p.lines.action)
-  const result=await step(v,v.demo?5200:36500,{op:v.demo?null:'gesture',skip:'skip',
+  const result=await step(v,v.demo?AUTO_MS:36500,{op:v.demo?null:'gesture',skip:'skip',
     feedback:packet=>gestureFeedback(v,packet),
     tick:v.demo?elapsed=>gestureFeedback(v,{marker:'present',checks:[Math.round(Math.min(100,Math.max(0,elapsed-1240)/32))]}):null})
   check(v)
@@ -707,6 +716,27 @@ async function booth(v,packet,active){
 }
 
 const invitation=v=>v.arrival.from?'一起合个影吧？':v.person.lines.invite
+async function waitForArPhoto(v,ms=AUTO_MS){
+  const deadline=performance.now()+ms
+  let after=0
+  try{
+    const meta=await fetch('/api/ar-photo-meta?ts='+Date.now(),{cache:'no-store',signal:AbortSignal.any([v.controller.signal,AbortSignal.timeout(900)])})
+    if(meta.ok)after=Number((await meta.json()).mtime_ns)||0
+  }catch{}
+  while(performance.now()<deadline){
+    check(v)
+    try{
+      const response=await fetch('/api/ar-photo?after='+after+'&ts='+Date.now(),{cache:'no-store',signal:AbortSignal.any([v.controller.signal,AbortSignal.timeout(1200)])})
+      if(response.ok){
+        const frame=await createImageBitmap(await response.blob())
+        check(v)
+        return frame
+      }
+    }catch{}
+    await wait(v,220)
+  }
+  return null
+}
 async function photo(v){
   if(v.declined||group.noPhoto||group.noCamera||v.photoStarted)return
   v.photoStarted=true
@@ -725,8 +755,16 @@ async function photo(v){
     $('hint').textContent=v.demo?'模拟一位朋友比 V':'请站在镜头中央，任意一位朋友比 V 三秒'
     source(v.demo?label():'等一位朋友比 V 同意',!v.demo)
     let result
-    if(v.demo){
-      const confirm=await step(v,3700,{skip:'skip',tick:ms=>gauges([0,1,2].map(i=>Math.max(0,Math.min(100,Math.round((ms-i*220)/30)))))})
+    if(arMode&&!v.demo){
+      v.camera?.close();v.camera=null
+      source('Unity AR 合影模块 · 等待三秒手势拍摄',true)
+      const frame=await waitForArPhoto(v,AUTO_MS*3)
+      if(frame){
+        view.paint(frame);frame.close()
+        result={event:'taken',ar:true}
+      }else result={event:'unavailable'}
+    }else if(v.demo){
+      const confirm=await step(v,AUTO_MS,{skip:'skip',tick:ms=>gauges([0,1,2].map(i=>Math.max(0,Math.min(100,Math.round((ms-i*220)/30)))))})
       check(v)
       if(confirm.event==='skip')return
       view.paint(art)
@@ -736,19 +774,21 @@ async function photo(v){
       result=await step(v,72500,{op:'booth',skip:'skip',feedback:(p,active)=>booth(v,p,active)})
     }
     check(v)
-    if(result.event!=='taken'||!v.poseStart)return
+    if(result.event!=='taken'||(!result.ar&&!v.poseStart))return
     v.camera?.close();v.camera=null
     play('shutter')
     enter('postcard',3)
     $('studioCaption').textContent='用手机拍下这张明信片吧'
     source(v.demo?'彩排样片 · 无采集':'原始合影 · 仅在本机显示')
-    if(v.demo||station.seedream){
+    if(result.ar){
+      await wait(v,AUTO_MS,true)
+    }else if(v.demo||station.seedream){
       const desk=photoDesk(v)
       try{
         if(v.demo){
           await desk.sample()
           check(v)
-          await wait(v,8000,true)
+          await wait(v,rehearsalAuto()?AUTO_MS:8000,true)
         }else{
           source('原片已定格 · 正在后台合成温馨合影')
           const until=desk.generate(result.jpeg).then(ok=>{
@@ -811,7 +851,7 @@ async function giveGift(v){
     }
   }else{
     hint.textContent=v.demo?'彩排示意 · 不启用镜头':'镜头未启用，礼物会自动发放'
-    await step(v,1800,{skip:'claim'})
+    await step(v,rehearsalAuto()?AUTO_MS:1800,{skip:'claim'})
   }
   check(v)
   pose.hidden=true
@@ -836,7 +876,7 @@ async function giveGift(v){
     state==='unavailable'?'礼物机关暂不可用，请联系工作人员。':'赠礼演示完成。'
   button.textContent='继续查看手账'
   button.disabled=false
-  await step(v,2200,{skip:'continue'})
+    await step(v,rehearsalAuto()?AUTO_MS:2200,{skip:'continue'})
   check(v)
   button.disabled=true
 }
@@ -864,10 +904,10 @@ async function finish(v){
   await wait(v,motion.matches?50:650)
   // The code grows by itself so a phone can read it; this beat is not skippable.
   zoomCode(true)
-  await wait(v,6000)
+  await wait(v,rehearsalAuto()?AUTO_MS:6000)
   check(v)
   zoomCode(false)
-  await wait(v,motion.matches?2500:5600,true)
+  await wait(v,rehearsalAuto()?AUTO_MS:(motion.matches?2500:5600),true)
   if(result.finale){
     source(label())
     await say(v,'last',6,farewell)
@@ -891,7 +931,7 @@ async function ending(v){
   check(v)
   let stamps=0
   source('四位住客都见过啦 · 谢谢你们来串门')
-  await step(v,60000,{skip:'skip',tick:ms=>{
+  await step(v,rehearsalAuto()?AUTO_MS:60000,{skip:'skip',tick:ms=>{
     if(stamps<group.met.length&&ms>1400+stamps*1150){play('stamp');stamps++}
   }})
   check(v)
@@ -1036,7 +1076,7 @@ async function boot(){
   $('handIcon').innerHTML=handDots()
   $('wave').innerHTML='<i></i>'.repeat(19)
   if(station.mode==='demo'){
-    auto=params.get('mode')!=='manual'
+    auto=params.get('mode')!=='manual' || params.get('auto')==='1'
     if(station.ring.includes(params.get('ip')))nextKey=params.get('ip')
     speed=Math.max(.5,Math.min(40,Number(params.get('speed'))||1))
   }

@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import webbrowser
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -29,8 +30,20 @@ def running(port, mode):
         client.close()
 
 
+def stage_url(port, mode):
+    query = {}
+    if mode == "demo":
+        query["voice"] = "1"
+    if os.environ.get("HACKFLOWS_AUTO") == "1":
+        query["auto"] = "1"
+    if os.environ.get("HACKFLOWS_AR") == "1":
+        query["ar"] = "1"
+    suffix = "?" + urlencode(query) if query else ""
+    return f"http://127.0.0.1:{port}/{suffix}"
+
+
 def browser_command(port, mode):
-    url = f"http://127.0.0.1:{port}/" + ("?voice=1" if mode == "demo" else "")
+    url = stage_url(port, mode)
     for browser in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
         for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
             if env not in os.environ:
@@ -45,7 +58,7 @@ def browser_command(port, mode):
 
 
 def open_stage(port, mode):
-    url = f"http://127.0.0.1:{port}/" + ("?voice=1" if mode == "demo" else "")
+    url = stage_url(port, mode)
     for _ in range(40):
         if running(port, mode):
             command = browser_command(port, mode)
