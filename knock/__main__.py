@@ -1,6 +1,7 @@
 """Loopback-only station. The default demo uses no sensors, network or credentials."""
 import argparse
 import array
+import hashlib
 import json
 import os
 import re
@@ -16,10 +17,13 @@ from .board import BoardLink, Busy, ROOT
 from .dialogue import answer_round, clean
 from .encounter import Session, Visit
 from .gifts import configured_gifts
+from .minimax import MiniMaxTTS
 from .preview import Preview
 from .script import RING, SCRIPTS
+from .seedream import Seedream
 
 APP = "knock-qingdao-v7"
+_DEFAULT = object()
 WEB = ROOT / "web"
 ASSETS = {f"/models/{k}.glb": ROOT / "ip设计参考" / (r["name"] + "3d模型.glb")
           for k, r in SCRIPTS.items()}
@@ -78,6 +82,7 @@ class Signal(threading.Event):
         self.serial = 0
         self.checks = []
         self.latest = None
+        self.displayed = None
         self.last_update = 0.
         self.turn = None
         self.heard = ""
@@ -92,6 +97,7 @@ class Signal(threading.Event):
         super().set()
         with self._gate:
             self.latest = None
+            self.displayed = None
             self.checks = []
             self.heard = ""
             self.level = 0.
@@ -138,13 +144,26 @@ class Signal(threading.Event):
                 type(x) is int and 0 <= x <= 100 for x in raw)
             self.checks = list(raw) if valid else []
             self.last_update = time.monotonic()
-            if (self.op=="booth" and marker=="live" and self.checks and min(self.checks)==100
+            if (self.op=="booth" and marker=="live" and self.checks and 100 in self.checks
                     and isinstance(data.get("jpeg"),str) and data["jpeg"].startswith("/9j/")
                     and len(data["jpeg"])<1150000):
                 self.serial += 1
                 self.latest = data["jpeg"]
             elif marker=="live":
                 self.marker = "paused"
+            if self.marker != "live":
+                self.displayed = None
+
+    def shutter(self):
+        """Bind cloud opt-in to the last frame sent to the countdown, never a later frame."""
+        with self._gate:
+            if self.is_set() or self.op != "booth" or self.marker != "live" or not self.displayed:
+                return None
+            jpeg, count, timestamp = self.displayed
+            now = time.monotonic()
+            if now - timestamp > 1.5:
+                return None
+            return hashlib.sha256(jpeg.encode()).digest(), count, now + 25
 
     def hints(self, serial=None):
         with self._gate:
@@ -163,9 +182,11 @@ class Signal(threading.Event):
                 if self.op=="booth" and self.marker=="live":
                     if self.refresh-self.last_update>.64:
                         self.latest = None
+                        self.displayed = None
                         info["marker"] = "paused"
                     elif self.latest and str(self.serial)!=serial:
                         info.update(jpeg=self.latest,serial=self.serial)
+                        self.displayed = self.latest, len(self.checks), self.last_update
             return info
 
 
@@ -176,13 +197,21 @@ class Station:
     IDLE_SECONDS = 15 * 60  # abandoned in the middle of a visit
     RELEASE_SECONDS = 3  # a closing preview hands the board back within this
 
-    def __init__(self, board=None, mode=None, conversation=None, gifts=None):
+    def __init__(self, board=None, mode=None, conversation=None, gifts=None, tts=_DEFAULT, seedream=_DEFAULT):
         self.board = board
         self.mode = mode or ("board" if board else "demo")
         self.conversation = conversation
         self.gifts = gifts
+        self.tts = MiniMaxTTS() if tts is _DEFAULT else tts
+        self.seedream = None
+        if self.mode in ("desktop", "board"):
+            self.seedream = Seedream() if seedream is _DEFAULT else seedream
         self.visits = OrderedDict()
         self.sessions = OrderedDict()
+        # A journey is the full four-resident route. The first completed
+        # journey keeps the original script, and the next one unlocks the
+        # expanded random topic pool.
+        self.completed_journeys = 0
         self.active = {}
         self.viewer = None
         self.lock = threading.Lock()
@@ -199,6 +228,9 @@ class Station:
         return any(k != besides and not s.is_set() for k, s in self.active.items())
 
     def _release(self, key):
+        self.visits[key].photo_proof = None
+        self.visits[key].ai_photo = None
+        self.visits[key].ai_photo_busy = False
         if key in self.active:
             self.active[key].set()
         if self.viewer and self.viewer.key == key:
@@ -229,6 +261,9 @@ class Station:
         self.sessions.pop(sid, None)
 
     def _expire(self, now):
+        for visit in self.visits.values():
+            if visit.photo_proof and visit.photo_proof[2] <= now:
+                visit.photo_proof = None
         for sid, group in list(self.sessions.items()):
             if now - group.touched >= (self.OUTSIDE_SECONDS if group.outside else self.IDLE_SECONDS):
                 self._reset(sid)
@@ -245,13 +280,13 @@ class Station:
                 if oldest is None:
                     raise Busy
                 self._reset(oldest)
-            self.sessions[sid] = Session()
+            self.sessions[sid] = Session(journey=self.completed_journeys + 1)
         if len(self.visits) >= self.MAX_VISITS:
             oldest = next((k for k in self.visits if not self._in_use(k)), None)
             if oldest is None:
                 raise Busy
             del self.visits[oldest]
-        self.visits[key] = Visit(sid, key=key)
+        self.visits[key] = Visit(sid, key=key, journey=self.sessions[sid].journey)
 
     def status(self):
         with self.lock:
@@ -268,6 +303,7 @@ class Station:
                          lastMotion=last.motion if last else None,
                          completed=sum(len(group.stamps) for group in self.sessions.values()))
         return dict(app=APP, mode=self.mode, online=self.online, state=state,
+                    seedream=bool(self.seedream and self.seedream.enabled),
                     gifts=self.gifts.status() if self.gifts else {"enabled": False},
                     preview=self.mode != "demo" and (isinstance(self.board, BoardLink) or hasattr(self.board, "stream")),
                     conversation=getattr(self.conversation, "capability", "off"),
@@ -286,6 +322,91 @@ class Station:
             current = self.active.get(key)
             return current.hints(serial) if current else {"marker": ""}
 
+    def _background_photo(self, key, visit, jpeg, count):
+        """Start the paid image call after a qualifying pose from the idle preview.
+
+        The worker never blocks the camera or the dialogue request. A visitor
+        who says “不拍照” before the call finishes cancels the result.
+        """
+        with self.lock:
+            group = self.sessions.get(visit.session)
+            if (not self.seedream or not self.seedream.enabled or not group
+                    or self.visits.get(key) is not visit or group.no_photo or group.no_camera
+                    or not visit.resident or visit.entry == "demo" or visit.ai_photo is not None
+                    or visit.ai_photo_busy or visit.receipt or visit.gift is not None):
+                return
+            visit.ai_photo_busy = True
+            visit.photo_proof = (hashlib.sha256(jpeg.encode()).digest(),
+                                 count if count in (1, 2, 3) else 1,
+                                 time.monotonic() + 90)
+            resident = visit.resident
+
+        def generate():
+            image = self.seedream.generate(jpeg, resident, count if count in (1, 2, 3) else 1)
+            with self.lock:
+                if self.visits.get(key) is visit and self.sessions.get(visit.session) is group \
+                        and not group.no_photo and not group.no_camera and not visit.receipt:
+                    visit.ai_photo = image
+                visit.ai_photo_busy = False
+
+        threading.Thread(target=generate, name="seedream-background", daemon=True).start()
+
+    def speech(self, text, resident):
+        """Synthesize one currently visible resident line in memory."""
+        return self.tts.synthesize(text, resident) if self.tts else None
+
+    def portrait(self, key, sid, jpeg, consent):
+        """Return the in-flight portrait, or synchronously finish a late frame.
+
+        The normal path has already started in the idle preview. The JPEG
+        argument remains as a fallback for a visitor who reaches the postcard
+        before that background request has finished.
+        """
+        if consent is not True:
+            raise PermissionError
+        if jpeg is not None and (not isinstance(jpeg, str) or not jpeg.startswith("/9j/") or len(jpeg) >= 1150000):
+            raise ValueError
+        with self.lock:
+            self._expire(time.monotonic())
+            visit = self.visits.get(key)
+            group = self.sessions.get(sid)
+            if (not visit or visit.session != sid or not group or group.no_photo or group.no_camera
+                    or visit.entry == "demo" or visit.receipt or visit.gift is not None):
+                raise PermissionError
+            if not self.seedream or not self.seedream.enabled:
+                raise PermissionError
+            if visit.ai_photo is not None:
+                image = visit.ai_photo
+                visit.ai_photo = None
+                visit.photo_proof = None
+                return image
+            if jpeg is None or visit.ai_photo_busy:
+                return None
+            digest = hashlib.sha256(jpeg.encode()).digest()
+            if not visit.photo_proof:
+                # The browser sends the exact frame that ended the live booth
+                # turn. `photo_done` is set only after the server has admitted
+                # that booth, so this does not open a general image proxy.
+                if not visit.photo_done:
+                    raise PermissionError
+                visit.photo_proof = (digest,
+                                     visit.party if visit.party in (1, 2, 3) else 1,
+                                     time.monotonic() + 25)
+            if visit.photo_proof[0] != digest:
+                raise PermissionError
+            visit.ai_photo_busy = True
+            count = visit.photo_proof[1]
+            visit.photo_proof = None
+            resident = visit.resident
+        image = self.seedream.generate(jpeg, resident, count)
+        with self.lock:
+            if (self.visits.get(key) is not visit or group.no_photo or group.no_camera
+                    or visit.receipt or visit.gift is not None):
+                visit.ai_photo_busy = False
+                return None
+            visit.ai_photo_busy = False
+        return image
+
     def _view(self, key, visit, group):
         if (not self.online or self.mode == "demo" or group.no_camera or visit.entry == "demo" or visit.receipt
                 or not (isinstance(self.board, BoardLink) or hasattr(self.board, "stream"))):
@@ -301,11 +422,12 @@ class Station:
             raise Busy
         # A cancelled sensor may hold the board for a moment longer. The
         # preview worker waits for it, so the door can start listening now.
-        self.viewer = Preview(self.board, key)
+        self.viewer = Preview(self.board, key,
+                              lambda jpeg, count: self._background_photo(key, visit, jpeg, count))
         self.viewer.worker.start()
         return {"event": "view"}
 
-    def act(self, action, key, session, resident=None, round=None, choice=None):
+    def act(self, action, key, session, resident=None, round=None, choice=None, topic_id=None):
         key = str(uuid.UUID(key))
         sid = str(uuid.UUID(session))
         if resident is not None and (action not in ("demo", "tap") or self.mode not in ("demo", "hardware") or resident not in SCRIPTS):
@@ -314,6 +436,8 @@ class Station:
             raise ValueError("Invalid round")
         if choice is not None and (action != "talk" or type(choice) is not int or not 0 <= choice <= 2):
             raise ValueError("Invalid choice")
+        if topic_id is not None and (action != "talk" or not isinstance(topic_id, str)):
+            raise ValueError("Invalid topic")
         if action == "connect" and isinstance(self.board, BoardLink):
             return {"event": "connected" if self.board.reconnect() else "unavailable"}
         with self.lock:
@@ -329,6 +453,14 @@ class Station:
                 if sid in self.sessions:
                     self.sessions[sid].return_outside(now)
                 return {"event": "outside"}
+            if action == "shutter":
+                signal = self.active.get(key)
+                if not visit or not signal or signal.op != "booth":
+                    return {"event": "consent_required"}
+                if self.seedream and self.seedream.enabled:
+                    visit.photo_proof = signal.shutter()
+                signal.set()
+                return {"event": "shutter", "seedream": bool(visit.photo_proof)}
             if action in ("cancel", "unview"):
                 if visit and key in self.active:
                     self.active[key].set()
@@ -369,7 +501,11 @@ class Station:
             if action == "stamp":
                 if self.viewer and self.viewer.key == key:
                     self.viewer.close()
-                return group.stamp(visit)
+                result = group.stamp(visit)
+                if result.get("finale") and not getattr(group, "counted", False):
+                    group.counted = True
+                    self.completed_journeys += 1
+                return result
             if action == "gift":
                 if visit.receipt and visit.gift is None:
                     raise ValueError("Gift stage has ended")
@@ -391,11 +527,16 @@ class Station:
                                       or self.mode == "demo" or not self.online):
                 # No headcount without a camera; the greeting and relay still come.
                 return group.opening(visit, 1 if visit.entry == "demo" else 0)
+            selected = visit.topic(round) if action == "talk" else None
+            if topic_id is not None and topic_id != (selected or {}).get("id"):
+                raise ValueError("Topic does not belong to this visit")
+            topic = selected
             if action == "talk" and (choice is not None or visit.entry == "demo"):
-                item = SCRIPTS[visit.resident]["rounds"][round]
+                item = topic or SCRIPTS[visit.resident]["rounds"][round]
                 examples = item["choices"] + [""]
                 example = item["demo"] if choice is None else examples[choice]
-                result = answer_round(visit.resident, round, [example], demo=choice is None)
+                result = answer_round(visit.resident, round, [example], demo=choice is None,
+                                      topic=topic)
                 group.collect(visit, result)
                 return result
             if visit.entry == "demo":
@@ -427,7 +568,7 @@ class Station:
                 self._retire(viewer)
             op = SCRIPTS[visit.resident]["gesture"] if action == "gesture" else action
             if action == "talk":
-                result = self._talk(device, visit, round, stop)
+                result = self._talk(device, visit, round, stop, topic=topic)
             else:
                 result = device.sense(op, stop)
             with self.lock:
@@ -490,17 +631,17 @@ class Station:
             if self.viewer is viewer:
                 self.viewer = None
 
-    def _talk(self, device, visit, index, stop):
+    def _talk(self, device, visit, index, stop, topic=None):
         if self.conversation:
             if self.conversation.recognizer is None:
-                return answer_round(visit.resident, index, [])
+                return answer_round(visit.resident, index, [], topic=topic)
             stop.turn = self.conversation.listen(visit.party)
         result = device.sense("talk", stop)
         if stop.is_set() or result["event"] in ("cancelled", "unavailable", "declined"):
             return result
         texts = stop.turn.finish(stop) if stop.turn else result.get("heard", [])
         return answer_round(visit.resident, index, texts, stop=stop,
-                            chat=getattr(self.conversation, "chat", None))
+                            chat=getattr(self.conversation, "chat", None), topic=topic)
 
 
 class StationServer(ThreadingHTTPServer):
@@ -562,22 +703,44 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.local_host() or self.headers.get("Origin") != "http://" + self.headers["Host"]
                 or self.headers.get_content_type() != "application/json"):
             return self.respond({}, 403)
-        if self.path != "/api/action":
+        limits = {"/api/action": 512, "/api/speech": 4096, "/api/seedream": 1150512}
+        if self.path not in limits:
             return self.respond({}, 404)
         try:
             self.connection.settimeout(4)
             length = int(self.headers.get("Content-Length", "0"))
-            if not 1 <= length <= 512:
+            if not 1 <= length <= limits[self.path]:
                 raise ValueError
             args = json.loads(self.rfile.read(length))
+            if self.path == "/api/seedream":
+                if not isinstance(args, dict) or not all(isinstance(args.get(k), str) for k in ("id", "session")):
+                    raise ValueError
+                image = self.server.station.portrait(args["id"], args["session"], args.get("jpeg"), args.get("consent"))
+                if not image:
+                    return self.respond({"event": "pending"}, 202)
+                return self.respond(image, kind="image/png" if image.startswith(b"\x89PNG") else "image/jpeg")
+            if self.path == "/api/speech":
+                if not isinstance(args, dict) or not isinstance(args.get("text"), str):
+                    raise ValueError
+                text = args["text"].strip()
+                resident = args.get("resident")
+                if not text or len(text) > 1000 or resident not in SCRIPTS:
+                    raise ValueError
+                audio = self.server.station.speech(text, resident)
+                if not audio:
+                    return self.respond({"event": "unavailable"}, 503)
+                return self.respond(audio, kind="audio/mpeg")
             if not all(isinstance(args[name], str) for name in ("id", "session", "action")):
                 raise ValueError
             if args["action"] == "photo" and args.get("consent") is not True:
                 return self.respond({"event": "consent_required"}, 403)
             result = self.server.station.act(args["action"], args["id"], args["session"],
-                                             args.get("resident"), args.get("round"), args.get("choice"))
+                                             args.get("resident"), args.get("round"), args.get("choice"),
+                                             args.get("topicId"))
             if result.get("event") == "consent_required":
                 return self.respond(result,403)
+        except PermissionError:
+            return self.respond({"event": "consent_required"}, 403)
         except (ValueError, TypeError, KeyError, TimeoutError):
             return self.respond({"event": "invalid"}, 400)
         except Busy:

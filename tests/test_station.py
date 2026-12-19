@@ -592,6 +592,19 @@ class HTTPTests(unittest.TestCase):
                 self.assertEqual(value["card"], "wind-3h")
         self.assertFalse(self.server.station.sessions)
 
+    def test_seedream_cannot_upload_arbitrary_images_or_use_a_demo_visit(self):
+        self.assertFalse(self.server.station.status()["seedream"])
+        self.request("/api/action", self.payload)
+        data = dict(self.payload, jpeg="/9j/AAAA", consent=True)
+        for extra in ({"Origin": "https://example.invalid"}, {}):
+            status, headers, body = self.request("/api/seedream", data, **extra)
+            self.assertEqual(status,403)
+            self.assertEqual(headers["Cache-Control"],"no-store")
+            self.assertNotIn(b"/9j/",body)
+        data["consent"] = False
+        self.assertEqual(self.request("/api/seedream",data)[0],403)
+        self.assertEqual(self.request("/api/seedream",data,**{"Content-Length":"2000000"})[0],400)
+
     def test_feedback_http_while_listening_then_erased(self):
         ready, release = threading.Event(), threading.Event()
 

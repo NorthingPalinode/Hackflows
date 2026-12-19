@@ -5,6 +5,7 @@ import json
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from unittest.mock import Mock
 
 from knock.__main__ import Handler, Station
 from knock.script import SCRIPTS, RING
@@ -106,12 +107,13 @@ class BrowserTests(unittest.TestCase):
         cls.thread.join(2)
 
     def setUp(self):
-        self.server.station=Station()
+        self.server.station=Station(tts=None)
         self.page=self.browser.new_page(reduced_motion="reduce",viewport={"width":1280,"height":720})
         self.page.set_default_timeout(14000)
         self.errors=[]
         self.actions=[]
-        self.page.on("request",lambda r:self.actions.append(r.post_data_json) if r.method=="POST" else None)
+        self.page.on("request",lambda r:self.actions.append(r.post_data_json)
+                    if r.method=="POST" and r.url.endswith("/api/action") else None)
         self.requests=[]
         self.page.on("pageerror",lambda exc:self.errors.append(str(exc)))
         self.page.on("request",lambda req:self.requests.append(req.url))
@@ -201,7 +203,7 @@ class BrowserTests(unittest.TestCase):
             for field in ("listen", "ask", "answer"):
                 self.assertEqual(steps.count(field), 3, (key, steps))
             for field in ("opening", "greeting", "intro", "action", "reward", "encore", "offer",
-                          "pose", "countdown", "postcard", "stamp"):
+                          "countdown", "postcard", "stamp"):
                 self.assertIn(field, steps)
             self.assertEqual("refer" in steps, key != RING[-1])
         # The finale draws the group's own route: four numbered stops, in visiting order,
@@ -255,6 +257,9 @@ class BrowserTests(unittest.TestCase):
         self.assertIn("左右挥手", p.locator("#action").inner_text())
         self.phase("offer")
         p.keyboard.press("Space")
+        self.phase("gift")
+        p.locator("#claimGift").click()
+        p.locator("#claimGift").click()
         self.phase("stamp")
         self.assertNotIn("pose", [x[0] for x in p.evaluate("phases")])
         self.assertEqual([a["choice"] for a in self.actions if a["action"] == "talk"], [0, 2, 1])
@@ -315,6 +320,14 @@ class BrowserTests(unittest.TestCase):
             const text=['greeting','relay','intro','ask','answer','fact','declined','story','reward','encore','invite','miss']
             const skip=()=>{
               const phase=document.body.dataset.phase, card=document.getElementById('card').hidden
+             if(phase==='gift'){
+               const button=document.getElementById('claimGift')
+               if(button)setTimeout(()=>{
+                 if(!button.disabled)button.click()
+                 setTimeout(()=>{if(!button.disabled)button.click()},260)
+               },90)
+               return
+             }
               if(!text.includes(phase))return
               setTimeout(()=>{
                 if(phase===document.body.dataset.phase&&card===document.getElementById('card').hidden)
@@ -326,15 +339,16 @@ class BrowserTests(unittest.TestCase):
           })
         """)
 
-    def synthetic(self, **options):
+    def synthetic(self, seedream=None, **options):
         sensor = SimulatedPerson(**options)
-        self.server.station = Station(sensor, "board")
+        self.server.station = Station(sensor, "board", tts=None, seedream=seedream)
         self.fast_dialogue()
         self.start()
         return sensor
 
     def test_live_path_real_feedback_and_mirrored_consented_capture(self):
-        sensor = self.synthetic()
+        engine = Mock(enabled=True)
+        sensor = self.synthetic(seedream=engine)
         p = self.page
         self.phase("listen")
         p.locator("#words").filter(has_text="现场字幕样本").wait_for()
@@ -344,7 +358,7 @@ class BrowserTests(unittest.TestCase):
         self.phase("offer")
         self.observe_selector("#checks>div:nth-child(3)")
         self.assertEqual(p.locator("#viewfinder").evaluate("el=>el.width"), 1)
-        self.phase("pose")
+        self.phase("countdown")
         self.assertEqual(sensor.events[:5], ["listen", "party", "talk", "talk", "talk"])
         self.assertEqual(sensor.events[-1], "booth")
         self.assertEqual(sensor.events[-2], SCRIPTS[p.locator("body").get_attribute("data-key")]["gesture"])
@@ -353,12 +367,13 @@ class BrowserTests(unittest.TestCase):
         self.assertGreater(first, 40)
         self.assertLess(self.observe(pixel+"[2]"), 90)
         self.phase("countdown", 9500)
-        self.assertGreater(self.observe(pixel+"[0]"), first)
+        self.assertGreaterEqual(self.observe(pixel+"[0]"), first)
         self.phase("postcard", 8400)
         red = self.observe(pixel+"[0]")
         p.wait_for_timeout(340)
         self.assertEqual(self.observe(pixel+"[0]"), red)
         self.assertFalse(self.server.station.active)
+        self.assertTrue(p.locator("#drawPhoto").is_hidden())
         # Visitor photos are never saved to the kiosk: no button, and "s" does nothing.
         downloads = []
         p.on("download", downloads.append)
@@ -368,6 +383,8 @@ class BrowserTests(unittest.TestCase):
         self.assertTrue(p.locator("#photoSave").is_hidden())
         p.keyboard.press("Space")
         self.phase("stamp")
+        # No visitor click is needed at the postcard stage. The original frame
+        # is cleared when the visit is sealed.
         self.assertEqual(p.locator("#viewfinder").evaluate("el=>el.width"), 1)
         self.assertEqual(p.locator("#said").text_content(), "")
         self.assertEqual(p.locator("#words").text_content(), "")
@@ -379,14 +396,41 @@ class BrowserTests(unittest.TestCase):
         self.assertNotIn("jpeg", qr.text)
         self.assertEqual(next(iter(self.server.station.visits.values())).receipt["stamp"]["response"], "hand")
 
+    def test_seedream_uses_shutter_frame_and_preserves_both_prints(self):
+        engine = Mock(enabled=True)
+        engine.generate.return_value = base64.b64decode(SimulatedPerson.frame(20))
+        self.synthetic(seedream=engine)
+        self.phase("countdown", 22000)
+        self.phase("postcard")
+        p = self.page
+        original = p.locator("#viewfinder").evaluate("c=>c.toDataURL()")
+        engine.generate.assert_called_once()
+        self.observe_selector('#mirror[data-prints="pair"]')
+        jpeg, resident, count = engine.generate.call_args.args
+        self.assertEqual(resident, p.locator("body").get_attribute("data-key"))
+        self.assertEqual(count, 3)
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(jpeg))).size, (400,300))
+        self.assertTrue(p.locator("#viewfinder").is_visible())
+        self.assertTrue(p.locator("#dreamImage").is_visible())
+        p.locator('[data-show="dream"]').click()
+        self.assertTrue(p.locator("#viewfinder").is_hidden())
+        p.locator('[data-show="original"]').click()
+        self.assertTrue(p.locator("#dreamImage").is_hidden())
+        self.assertEqual(p.locator("#viewfinder").evaluate("c=>c.toDataURL()"),original)
+        p.locator('[data-show="pair"]').click()
+        p.locator("#photoNext").click()
+        self.phase("stamp")
+        self.assertEqual(p.locator("#viewfinder,#dreamImage").evaluate_all("els=>els.map(e=>e.width)"), [1,1])
+        self.assertEqual(self.requests.count(self.url+"api/seedream"),1)
+
     def test_stalled_frame_or_incomplete_consent_never_finishes(self):
         self.synthetic(photo="stall")
-        self.phase("pose")
+        self.phase("offer")
         self.phase("offer", 4600)
         self.assertEqual(self.observe("document.getElementById('viewfinder').width"), 1)
-        self.phase("pose", 4400)
+        self.phase("offer", 4400)
         self.phase("offer", 4300)
-        self.assertIn("最多三位", self.page.locator("#hint").inner_text())
+        self.assertIn("三秒", self.page.locator("#hint").inner_text())
         self.assertNotIn("postcard", [x[0] for x in self.observe("phases")])
         self.page.keyboard.press("Escape")
         self.phase("door")
@@ -394,8 +438,17 @@ class BrowserTests(unittest.TestCase):
 
     def test_hidden_page_interrupts_capture_and_clears_camera(self):
         sensor = self.synthetic()
-        self.phase("pose")
-        self.assertEqual(self.observe("document.getElementById('viewfinder').width"), 1600)
+        self.phase("offer")
+        ready=self.observe("""new Promise(done=>{
+          let tries=0
+          const poll=()=>{
+            const width=document.getElementById('viewfinder').width
+            if(width===1600||tries++>80){done(width===1600);return}
+            setTimeout(poll,50)
+          }
+          poll()
+        })""")
+        self.assertTrue(ready)
         self.page.evaluate("""()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true})
             document.dispatchEvent(new Event('visibilitychange'))}""")
         self.phase("paused")
@@ -429,7 +482,7 @@ class BrowserTests(unittest.TestCase):
                 self.cancelled.set()
 
         device = StreamingDevice()
-        self.server.station = Station(device, "board")
+        self.server.station = Station(device, "board", tts=None, seedream=None)
         self.fast_dialogue()
         self.start()
         p = self.page
@@ -473,7 +526,12 @@ class BrowserTests(unittest.TestCase):
         self.phase("stamp")
         self.assertEqual(sensor.events.count("talk"), 3)
         self.assertNotIn("booth", sensor.events)
-        self.assertEqual(len(sensor.events), 6)
+        # The live gift stage can accept a held OK gesture after the visitor
+        # declines the photo. It is a separate camera operation from the
+        # resident's requested gesture.
+        self.assertEqual(sensor.events[-1], "ok")
+        self.assertNotEqual(sensor.events[-2], "ok")
+        self.assertEqual(len(sensor.events), 7)
         self.assertIn("action", [p[0] for p in self.observe("phases")])
 
     def test_camera_decline_skips_all_further_camera_operations(self):

@@ -69,11 +69,30 @@
     </button>
     <section id="consent" class="paper" hidden>
       <h2>一起合影吗？</h2><div id="checks"></div><p id="hint"></p>
-      <small>全员同意后倒数 · 不比 V 就跳过</small>
+      <small>任意一位朋友比耶超过 3 秒即可拍照 · 过程中保持姿势</small>
     </section>
     <section id="mirror" hidden aria-label="合影取景框">
-      <canvas id="viewfinder" width="1" height="1" role="img" aria-label="本轮同框预览"></canvas>
+      <div id="originalPrint" class="print">
+        <canvas id="viewfinder" width="1" height="1" role="img" aria-label="本轮同框预览"></canvas>
+      </div>
       <div id="countdown" hidden></div><div id="studioCaption"></div>
+      <div id="photoDesk" hidden>
+        <div id="photoChoice" class="paper">
+          <small>青岛手账 · 黏土画室</small>
+          <h2 id="photoTitle"></h2>
+          <p id="photoNote" role="status"></p>
+          <button id="drawPhoto" type="button">后台生成温馨合影</button>
+        </div>
+        <div id="dreamPrint" class="print" hidden>
+          <canvas id="dreamImage" width="1" height="1" role="img" aria-label="统一风格的温馨合影"></canvas>
+        </div>
+        <div id="photoViews" role="group" aria-label="合影查看方式" hidden>
+          <button type="button" data-show="pair">两张同看</button>
+          <button type="button" data-show="original">原始合影</button>
+          <button type="button" data-show="dream">AI 合影</button>
+        </div>
+        <button id="photoNext" type="button">继续领礼物</button>
+      </div>
     </section>
     <section id="giftPanel" class="paper" hidden aria-label="赠礼">
       <b id="giftFrom"></b>
@@ -85,7 +104,7 @@
       </div>
       <small id="giftPlace"></small>
       <h2>送你一份<mark>青岛好礼</mark></h2>
-      <p id="giftMessage" role="status">点击领取，礼物会从下方取礼口送出。</p>
+      <p id="giftMessage" role="status">礼物会自动进入发放流程。</p>
       <div id="giftPose" hidden>
         <div id="giftHand"></div>
         <div class="actionCopy">
@@ -127,7 +146,7 @@
       <dt>F2</dt><dd>打开评委模式幕后层，再按一次关闭</dd>
       <dt>Esc</dt><dd>关闭当前说明，或回到门外</dd>
     </dl>
-    <p>合影请一至三人站在镜头中央，每个人在脸旁比 V 三秒。旁观者请站在画面外。说“不拍照”可跳过合影，说“关掉摄像头”可停用镜头。关闭说明后继续体验。</p>
+    <p>合影请一至三人站在镜头中央，任意一位朋友在脸旁比 V 并保持三秒即可拍照，倒计时期间不用放下手。旁观者请站在画面外。说“不拍照”可跳过合影，说“关掉摄像头”可停用镜头。原始合照会保留，统一风格的温馨合照会在互动过程中后台准备。关闭说明后继续体验。</p>
   </dialog>
   <noscript>请用支持 JavaScript 的浏览器打开本机展台。</noscript>
 </body>

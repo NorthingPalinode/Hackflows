@@ -101,6 +101,7 @@ body[data-layout=compact] #line{font:700 36px/1.45 var(--serif)}
 #card .copy{padding:25px 42px 30px}
 .kick{font:700 21px var(--sans);color:var(--red);letter-spacing:3px}
 #card .kick{display:flex;justify-content:space-between}
+#card .topicNo{font:800 18px/1 var(--sans);letter-spacing:1px;color:var(--muted);white-space:nowrap}
 #card .big{display:flex;gap:14px;align-items:baseline;font:900 104px/1.18 var(--serif);letter-spacing:-2px;color:var(--red)}
 #card .big small{font:900 36px var(--serif);color:var(--ink);letter-spacing:0}
 #card h3{font:900 41px/1.36 var(--serif);margin-top:3px}
@@ -144,6 +145,38 @@ body[data-layout=compact] #line{font:700 36px/1.45 var(--serif)}
 [data-phase=postcard] #mirror:after{content:"";position:absolute;inset:0;animation:flash .32s ease-out;pointer-events:none}
 @keyframes flash{from{background:white}to{background:transparent}}
 
+/* A pair of loose prints. Keep labels and controls outside the photographs. */
+#mirror[data-prints]{top:130px;left:60px;width:1800px;height:960px;transform:none;box-shadow:none;animation:none}
+#mirror[data-prints] .print{position:absolute;top:110px;width:1160px;transform:rotate(-1deg);
+  box-shadow:0 22px 52px #130b0859,0 4px 0 #cdbc96}
+#mirror[data-prints] .print:before{content:"原始合影";position:absolute;left:30px;top:-45px;
+  border-radius:12px 12px 0 0;background:var(--paper);padding:6px 24px 9px;font:700 25px var(--serif);letter-spacing:3px}
+#mirror[data-prints] #dreamPrint{right:0;transform:rotate(1deg);background:var(--paper);padding:16px;aspect-ratio:5/3}
+#mirror[data-prints] #dreamPrint:before{content:"温馨合影";background:var(--red);color:white;letter-spacing:1px}
+#dreamImage{width:100%;height:100%;object-fit:contain}
+#photoChoice{position:absolute;right:0;top:50%;width:565px;transform:translateY(-57%);padding:48px}
+#photoChoice small{font:700 23px var(--serif);letter-spacing:3px;color:var(--red)}
+#photoTitle{font:400 51px/1.35 var(--hand);margin:14px 0 19px}
+#photoNote{font:500 26px/1.7 var(--sans);color:var(--muted)}
+#drawPhoto,#photoNext{font:700 27px var(--serif);border-radius:48px;padding:18px 35px;
+  background:var(--ink);color:white;box-shadow:0 5px 0 #102b28}
+#drawPhoto{display:block;width:100%;margin-top:28px}
+#drawPhoto:hover{background:#26594f}
+#photoNext{position:absolute;right:0;bottom:6px;background:var(--paper);color:var(--ink);box-shadow:var(--soft)}
+#photoNext:hover{background:var(--sun)}
+#photoNext:after{content:" →";color:var(--red)}
+[data-prints=painting] #photoChoice:after{content:"";display:block;margin-top:30px;height:8px;border-radius:8px;
+  background:linear-gradient(105deg,var(--line) 34%,#e58d50 50%,var(--line) 66%) 0 0/300% 100%;
+  animation:painting 2.3s linear infinite}
+@keyframes painting{to{background-position:150% 0}}
+#mirror[data-prints=pair] .print{width:875px;top:165px}
+#mirror:is([data-prints=original],[data-prints=dream]) .print{left:240px;top:45px;width:1320px;transform:none}
+#photoViews{position:absolute;bottom:0;left:50%;transform:translateX(-50%);display:flex;gap:5px;
+  padding:8px;background:var(--paper);border-radius:50px;box-shadow:var(--pop);white-space:nowrap}
+#photoViews button{border-radius:40px;font:700 26px var(--serif);padding:15px 32px}
+#photoViews button:hover{background:#f1e7ce}
+#photoViews button[aria-pressed=true]{color:white;background:var(--ink)}
+
 /* A bound book with raised deckled edges and graph paper. Keep QR pixels square. */
 #notebook{display:flex;top:150px;left:221px;width:1478px;height:908px;perspective:2450px;
   box-shadow:0 30px 69px #180c0759;animation:unfold calc(var(--beat)*.58) both}
@@ -182,7 +215,7 @@ body[data-layout=compact] #line{font:700 36px/1.45 var(--serif)}
 
 /* A continuous foreground preview remains separate from shutter admission. */
 [data-arranging] #mirror{left:365px;top:180px;width:1190px;background:#f7eddb;aspect-ratio:5/3}
-[data-arranging] #viewfinder{width:100%;height:100%;object-fit:contain}
+[data-arranging] #originalPrint,[data-arranging] #viewfinder{width:100%;height:100%;object-fit:contain}
 [data-arranging] #studioCaption{left:45px;top:44px;bottom:auto;transform:none;font-size:20px;padding:8px 19px}
 [data-arranging][data-phase=invite] #mirror{top:356px}
 body[data-arranging][data-phase=invite] #dialogue{left:342px;top:142px;max-width:1236px;padding:28px 45px 34px}

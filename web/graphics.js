@@ -139,13 +139,14 @@ export function plate(id,key,card){
   return 'data:image/svg+xml,'+encodeURIComponent(svg)
 }
 
-export function knowledge(id,person){
-  const card=person.cards[id], holder=document.getElementById('card')
+export function knowledge(id,person,override=null){
+  const card=override||(person.topicCards&&person.topicCards[id])||person.cards[id], holder=document.getElementById('card')
   if(holder.dataset.card===id)return
   holder.dataset.card=id
   const [category,number]=card.kicker.split(' · ')
+  const topicNumber=card.topicNo ? `NO. ${String(card.topicNo).padStart(2,'0')} / 54` : number||''
   holder.innerHTML=`<div class="art"><img alt=""></div><div class="copy">
-    <div class="kick"><span>${category}</span><span>${number||''}</span></div>
+    <div class="kick"><span>${category}</span><span class="topicNo">${topicNumber}</span></div>
     <div class="big">${card.big}<small>${card.unit}</small></div>
     <h3>${wrap(card.title)}</h3><p>${wrap(card.body)}</p>
     <footer><button id="collect">✓ 收进手账</button><small>来源 · ${curly(card.source)}</small></footer></div>`

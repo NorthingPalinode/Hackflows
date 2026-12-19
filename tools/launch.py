@@ -30,6 +30,7 @@ def running(port, mode):
 
 
 def browser_command(port, mode):
+    url = f"http://127.0.0.1:{port}/" + ("?voice=1" if mode == "demo" else "")
     for browser in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
         for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
             if env not in os.environ:
@@ -37,13 +38,14 @@ def browser_command(port, mode):
             path = Path(os.environ[env]) / browser
             if path.is_file():
                 return [str(path), "--user-data-dir=" + str(ROOT / ".local/kiosk" / mode),
-                        "--app=http://127.0.0.1:" + str(port) + "/", "--start-fullscreen",
+                        "--app=" + url, "--start-fullscreen",
                         "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
                         "--autoplay-policy=no-user-gesture-required"]
     return None
 
 
 def open_stage(port, mode):
+    url = f"http://127.0.0.1:{port}/" + ("?voice=1" if mode == "demo" else "")
     for _ in range(40):
         if running(port, mode):
             command = browser_command(port, mode)
@@ -51,7 +53,7 @@ def open_stage(port, mode):
                 subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
-                webbrowser.open(f"http://127.0.0.1:{port}/")
+                webbrowser.open(url)
             return
         time.sleep(.15)
 

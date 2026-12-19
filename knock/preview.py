@@ -12,7 +12,7 @@ SOURCE = SENSORS.split('if __name__ == "__main__":')[0] + "\n" + Path(
 
 
 class Preview:
-    def __init__(self, device, key):
+    def __init__(self, device, key, on_candidate=None):
         self.key=key
         self.device=device
         self.gate=threading.Condition()
@@ -25,6 +25,7 @@ class Preview:
         self.op="idle"
         self.stop=None
         self.result=None
+        self.on_candidate=on_candidate
         self.worker=threading.Thread(target=self._run,daemon=True)
 
     def alive(self):
@@ -56,6 +57,8 @@ class Preview:
             return self.seq,self.op
 
     def accept(self, data):
+        callback = None
+        candidate = None
         with self.gate:
             if not self.alive() or data.get("seq")!=self.seq:
                 return
@@ -65,19 +68,28 @@ class Preview:
                 self.frame=jpeg
                 self.updated=time.monotonic()
                 self.gate.notify_all()
+                if data.get("candidate") and self.on_candidate:
+                    callback = self.on_candidate
+                    candidate = (jpeg, int(data.get("count") or len(data.get("checks") or ()) or 1))
             stop=self.stop
             if not stop or stop.is_set() or self.result is not None:
-                return
-            if "pcm" in data and self.op=="talk":
+                pass
+            elif "pcm" in data and self.op=="talk":
                 stop.audio(base64.b64decode(data["pcm"],validate=True))
-            if "marker" in data:
-                if self.op=="listen":
-                    stop.report(data["marker"])
-                else:
-                    stop.pose(data)
-            if "result" in data:
-                self.result=data["result"]
-                self.gate.notify_all()
+            if stop and not stop.is_set() and self.result is None:
+                if "marker" in data:
+                    if self.op=="listen":
+                        stop.report(data["marker"])
+                    else:
+                        stop.pose(data)
+                if "result" in data:
+                    self.result=data["result"]
+                    self.gate.notify_all()
+        if callback and candidate:
+            try:
+                callback(*candidate)
+            except Exception as exc:
+                print("Background portrait unavailable:",type(exc).__name__,flush=True)
 
     def sense(self, op, stop):
         with self.gate:

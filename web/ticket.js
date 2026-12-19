@@ -172,16 +172,13 @@ function itinerary(order,script){
 }
 
 function cardGrid(ring,script,group){
-  const tiles=ring.flatMap(k=>{
-    const ids=Object.keys(script[k].cards)
-    // Wind's third card is either the sea or the old houses: one slot, whichever was chosen.
-    const third=ids.filter(id=>/^wind-3/.test(id))
-    const list=k==='wind'?[...ids.filter(id=>!/^wind-3/.test(id)),third.find(id=>group.cards.includes(id))||third[0]]:ids
-    return list.filter(Boolean).slice(0,3).map(id=>({id,k,card:script[k].cards[id],got:group.cards.includes(id)}))
-  })
+  const tiles=group.cards.map(id=>{
+    const k=ring.find(key=>script[key].cards[id])
+    return k?{id,k,card:script[k].cards[id],got:true}:null
+  }).filter(Boolean)
   const count=tiles.filter(t=>t.got).length
   return `<h3 class="shelf">青岛小知识 <small>收下 ${count}/${tiles.length} 张</small></h3><div class="cards12">${tiles.map(({id,k,card,got},i)=>`<figure class="${got?'got':''}" style="animation-delay:${(.4+i*.08).toFixed(2)}s">
-    <img alt="" src="${card.art}" data-fallback="${plate(id,k,card)}"><figcaption><b>${card.big}</b>${wrap(card.title)}</figcaption></figure>`).join('')}</div>`
+    <small class="topicNo">NO. ${String(card.topicNo||'--').padStart(2,'0')} / 54</small><img alt="" src="${card.art}" data-fallback="${plate(id,k,card)}"><figcaption><b>${card.big}</b>${wrap(card.title)}</figcaption></figure>`).join('')}</div>`
 }
 
 export async function finale({ring,script},group,speed){

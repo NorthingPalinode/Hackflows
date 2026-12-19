@@ -9,7 +9,7 @@ if __name__ != "__main__":
     import select
     from .sensors import (DoubleKnock, Gesture, principal_hand, hand_shape, arrival_summary,
                           board_colour, photo_signs, hands_in, faces_in, safe_image)
-    from .party import ACTION, HOLD, Booth, split_party, privacy_masks
+    from .party import ACTION, HOLD, Booth, same_group, split_party, privacy_masks
 
 
 class VisualTurn:
@@ -17,12 +17,15 @@ class VisualTurn:
         self.op = op
         self.started = None
         self.tracker = Gesture(op)
-        self.booth = Booth() if op=="booth" else None
+        self.booth = Booth() if op == "booth" else None
         self.frames = []
         self.colours = []
         self.poses = []
         self.last_hand = None
         self.seen = False
+        self.captured = False
+        self.scout = []
+        self.scout_since = None
 
     def update(self, boxes, hands, signs, colour, w, h, now):
         if self.started is None:
@@ -48,12 +51,35 @@ class VisualTurn:
                         result["pose"]="wave" if name=="palm" and max(xs)-min(xs)>.125 else name
                         break
                 packet["result"]=result
+        elif self.op == "idle":
+            group, extras = split_party(boxes)
+            if 1 <= len(group) <= 3 and not extras:
+                if not self.scout or not same_group(self.scout, group):
+                    self.scout = group
+                    self.scout_since = now
+                packet["marker"] = "ready"
+                if (self.scout_since is not None and now-self.scout_since >= 1.2
+                        and not self.captured):
+                    self.captured = True
+                    packet["candidate"] = True
+                    packet["count"] = len(group)
+            else:
+                self.scout = []
+                self.scout_since = None
+                packet["marker"] = "center" if boxes else "ready"
         elif self.booth:
             state=self.booth.feed(boxes,signs,now)
             if state=="timeout":
-                packet["result"]={"event":"timeout"}
+                if self.op == "idle":
+                    self.booth = Booth()
+                    packet["marker"] = "ready"
+                else:
+                    packet["result"]={"event":"timeout"}
             else:
                 packet.update(marker=state,checks=list(reversed(self.booth.progress)))
+                if self.op == "idle" and state == "live" and not self.captured:
+                    self.captured = True
+                    packet["candidate"] = True
         elif self.op in ("fist","palm","wave","push","ok"):
             xy=principal_hand(hands,w,h,self.last_hand)
             self.last_hand=xy or None
@@ -120,7 +146,7 @@ def run_stage():
                 raise RuntimeError("No camera frame")
             boxes=faces_in(face,frame)
             signs=photo_signs(model,frame,boxes) if turn.booth and turn.booth.approved is None else []
-            hands=hands_in(model,frame) if op in ("party","fist","palm","ok","push","wave") else []
+            hands=hands_in(model,frame) if op in ("party","fist","palm","ok","push","wave","idle") else []
             colour=board_colour(frame,boxes) if op=="party" else ""
             data=turn.update(boxes,hands,signs,colour,640,480,time.monotonic())
             if mic is not None:

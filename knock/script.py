@@ -1,5 +1,8 @@
-"""The four v7 scripts. Authored text is checked against design/residents in tests."""
+﻿"""The four v7 scripts. Authored text is checked against design/residents in tests."""
 from typing import TypedDict
+import random
+
+from .topics import TOPICS
 
 
 class ResidentScript(TypedDict):
@@ -13,6 +16,7 @@ class ResidentScript(TypedDict):
     cards: dict[str, dict[str, str]]
     stamp: dict
     relay: dict
+    topics: list[dict]
 
 
 RING = ["gull", "wind", "taoist", "brewer"]
@@ -41,7 +45,7 @@ _LINES = {
         "r2.near": "有点意思！再往海里想一想？",
         "r2.fact": "栈桥东边那座小青岛，原来就叫“青岛”，这座城就是跟它起的名！",
         "r2.fact2": "它长得像一把琴，晚上岛上的灯塔还会一闪一闪呢！",
-        "r3.ask": "你喜欢冬天来海边，还是夏天来？",
+        "r3.ask": "你想看栈桥冬天满天的红嘴鸥，还是夏天浪花里的回澜阁？",
         "r3.winter": "冬天好！那可是我们海鸥的主场！",
         "r3.summer": "夏天海水暖，可我最热闹的时候，在冬天哦！",
         "r3.fact": "每年冬天，我的亲戚们从西伯利亚飞几千公里，来栈桥过冬。",
@@ -52,7 +56,7 @@ _LINES = {
         "reward": "咻！接住啦！这一口，香！",
         "encore": "这片栈桥飞羽送给你，替我陪你去看海。",
         "action.miss": "没关系，我自己表演一个空中接油条！",
-        "invite": "咱们合个影吧！想拍的都在脸旁边比个耶，别动，数三下！",
+        "invite": "来张合影吧！有一位朋友在脸旁比耶，保持三秒就行！",
         "refer.wind": "顺着海边一直往东飞，有一阵红色的风。再敲两下门，去找五月的风吧！",
         "refer.brewer": "登州路的小酿酒师，酒标上画的就是我家。再敲敲门，替我问声好！",
         "refer.taoist": "崂山上住着一位爱打盹的海豹道士。再敲门，记得大点声叫醒它！",
@@ -73,7 +77,7 @@ _LINES = {
         "from.gull": "阿白托我来接你？它肯定又抱着油条，飞不动啦！",
         "from.brewer": "闻到麦芽香了！是小酿酒师让你来找我的吧？",
         "from.taoist": "道士醒啦？它说要请我吹散山上的云呢！",
-        "r1.ask": "先说说，这趟来青岛，你最想去哪儿？",
+        "r1.ask": "我从五四广场出发，这趟想让我吹你去青岛哪一站？",
         "r1.fact": "想去海边的话，坐地铁到五四广场站，出来就能看见我和大海！",
         "talk_pier": "去栈桥！我先绕回澜阁飞一圈，帮你把海鸥请进画面。",
         "talk_laoshan": "去崂山呀，我把山顶的云吹开，一眼就能看到海。",
@@ -90,7 +94,7 @@ _LINES = {
         "r2.fact": "1919 年 5 月，青岛的命运牵动了全中国，五四运动就这样开始了。",
         "r2.fact2": "所以我是中国红，一圈圈往上转，像一阵往上冲的风。",
         "r2.extra": "我有 30 米高，500 多吨重，是全国最大的钢做的城市雕塑！",
-        "r3.ask": "你更喜欢看海，还是看老房子？",
+        "r3.ask": "我带你去奥帆中心看海，还是去八大关看老房子？",
         "r3.sea": "看海！那我得带你去我的邻居家。",
         "r3.house": "老房子！那就往西吹，去八大关。",
         "r3.fact.sea": "我东边就是奥帆中心，奥运会的帆船比赛，就在这片海上比过！",
@@ -100,7 +104,7 @@ _LINES = {
         "reward": "起风啦！看，整座城都亮了！",
         "encore": "把青岛的晚霞，折进这张五月风笺，送给你。",
         "action.miss": "没关系，我自己转一圈，风就来啦！",
-        "invite": "想和风合影吗？想一起拍的，都在脸边比个耶，保持三秒。",
+        "invite": "跟风合个影吧！一位朋友在脸边比耶，保持三秒就好。",
         "refer.taoist": "再往东吹，就到崂山啦。山上的海豹道士，正等着人叫醒呢。再敲两下门吧！",
         "refer.gull": "往西吹到栈桥，有只抱油条的海鸥。再敲敲门，去找阿白吧！",
         "refer.brewer": "闻，城里飘来一股麦芽香！再敲门，去登州路找小酿酒师吧。",
@@ -121,7 +125,7 @@ _LINES = {
         "from.wind": "原来是那阵红风把你吹上山的。难怪山门口的云都散了。",
         "from.gull": "阿白又说贫道睡过头了吧？咳，这回醒着呢。",
         "from.brewer": "山下小酿酒师的客人？好，先喝口崂山的泉水，润润嗓子。",
-        "r1.ask": "来都来了，说说，有什么心愿？",
+        "r1.ask": "崂山的云签，贫道替你捎个愿。想给谁求个什么福？",
         "r1.fact": "贫道不算命，只送祝福。愿望嘛，还得靠你自己一步一步去走。",
         "r1.fact2": "说起来，贫道的亲戚斑海豹，可是国家一级保护动物哟。",
         "talk_exam": "贫道送你一缕崂山的清风，愿你落笔时，想得起每一个答案。",
@@ -139,7 +143,7 @@ _LINES = {
         "r2.fact": "从前有个王生，上崂山学道，嫌砍柴太苦，只想学穿墙术。",
         "r2.fact2": "回家一显摆，口诀不灵，砰！一头撞在墙上。",
         "r2.moral": "这故事写在《聊斋志异》里。本事要踏实学，可不能光想着显摆哟。",
-        "r3.ask": "再考考你：崂山最高的巨峰，你猜有多高？",
+        "r3.ask": "崂山最高的巨峰，你猜有多高？",
         "r3.close": "好眼力，就差一点点！",
         "r3.low": "再往高了猜，崂山可不矮。",
         "r3.high": "哎哟，那可要顶到天上去喽。",
@@ -147,12 +151,12 @@ _LINES = {
         "r3.fact2": "老话说“泰山虽云高，不如东海崂”。",
         "r3.extra": "山下太清宫一带，还种出了北方少见的崂山绿茶，喝一口，有海雾的味道。",
         "r3.extra2": "爬山渴了，来瓶崂山可乐。啥味道？贫道说不清，你自己尝尝！",
-        "action.story": "王生念错了口诀才撞墙。咱俩一起来，口诀贫道替你念！",
+        "action.story": "《崂山道士》里的王生学穿墙，撞了个大包。咱们试试，口诀贫道来念！",
         "action": "伸出手掌，向前一推，定！",
         "reward": "哎？穿过来的，怎么是贫道的午饭？",
         "encore": "再来！这回，崂山云签穿过来啦！",
         "action.miss": "莫急，莫急。贫道先穿给你看。哎哟！还好是云做的墙。",
-        "invite": "相逢是缘，合个影吧。愿意入镜的，在脸边比个耶，停三秒。",
+        "invite": "相逢是缘，合个影吧。一位朋友在脸旁比耶，停三秒便好。",
         "refer.brewer": "下山回城，登州路有位小酿酒师，最会讲老厂房的故事。再敲两下门吧。",
         "refer.gull": "栈桥的阿白，总说贫道爱睡懒觉。你去替贫道说句公道话？再敲门吧。",
         "refer.wind": "山下五四广场有一阵红风，跑得比贫道快多了。再敲门，它就来。",
@@ -173,19 +177,19 @@ _LINES = {
         "from.gull": "阿白让你来的吧？它住的栈桥啊，就画在我们的酒标上！",
         "from.wind": "风把你吹来的吧？难怪一进门，就带着一股海味儿！",
         "from.taoist": "老道士又在山上打盹，倒把客人送下山来啦！",
-        "r1.ask": "先问问，你是头一回来青岛吗？",
+        "r1.ask": "听过青岛人说“吃嘎啦”吗？你是头一回来青岛吗？",
         "r1.first": "欢迎欢迎！那我先教你一句青岛话。",
         "r1.back": "老朋友回来啦！那这句青岛话，你肯定会。",
         "r1.fact": "在青岛，喝叫“哈”，蛤蜊叫“嘎啦”。哈啤酒，吃嘎啦，这就是青岛的夏天！",
         "r1.fact2": "想吃嘎啦，学本地人：菜市场挑新鲜的，找加工店现炒！",
-        "r2.ask": "考考你，我这间老厂房，你猜有多少岁了？",
+        "r2.ask": "登州路这间青啤老厂房，你猜有多少岁了？",
         "r2.close": "好眼力！差不多就是这个数。",
         "r2.low": "再往大了猜！它可比你想的老多啦。",
         "r2.high": "哪有那么老，我的泡沫都要笑出来啦！",
         "r2.fact": "这里从 1903 年就开始酿啤酒，到今天 120 多年啦！",
         "r2.fact2": "才开厂三年，这里酿的酒就漂洋过海拿了金奖！",
         "r2.extra": "厂里还有台 1896 年的老电机，一直转到 1995 年才退休！",
-        "r3.ask": "来，我给你倒杯麦芽汽水。这一杯，你想敬谁？",
+        "r3.ask": "要是坐在金沙滩啤酒节的长桌边，这杯麦芽汽水你想敬谁？",
         "r3.fact": "青岛人爱用塑料袋打散啤，拎着就回家。夏天来，还能赶上啤酒节！",
         "r3.fact2": "啤酒节从 1991 年办到现在，是青岛夏天最热闹的时候！",
         "talk_family": "给家里人那杯，添一点甜。辛苦的话，今天咱们替他们说。",
@@ -204,7 +208,7 @@ _LINES = {
         "reward": "叮！碰上啦！瞧这一串金色的泡泡！",
         "encore": "趁泡泡还没散，送你一枚麦浪金章。",
         "action.miss": "没碰上也不要紧，我自己跟自己碰一个，叮！",
-        "invite": "来张合影吧！想入镜的朋友，在脸旁边比个耶，数三下！",
+        "invite": "一起来张合影吧！一位朋友在脸旁比耶，保持三秒就成！",
         "refer.gull": "青岛啤酒的酒标上，画的就是栈桥回澜阁。住在那儿的阿白，你去敲门问问它！",
         "refer.wind": "想看海边最红的那阵风？再敲两下门，五月的风就来啦。",
         "refer.taoist": "山上那位海豹道士，最会讲崂山的故事。再敲敲门试试！",
@@ -430,6 +434,17 @@ _CARDS = {
 # Inclusive bounds; the other two riddles use the authored keyword branches.
 RANGES = {"brewer": (110, 140, "age"), "taoist": (1000, 1300, "height")}
 
+# The 54 conversation topics receive a stable shuffled number. The seed is
+# fixed so a restart does not change the number printed on a collected card.
+# ``wind-3h`` is a response-specific alternate card, so it shares wind-3's
+# topic number and is not counted as an additional topic.
+_TOPIC_CARD_IDS = [f"{key}-{index}" for key in RING for index in range(1, 4)]
+_TOPIC_CARD_IDS += [topic.card for topic in TOPICS.values()]
+_topic_numbers = list(dict.fromkeys(_TOPIC_CARD_IDS))
+random.Random("hackflows-qingdao-topic-numbers-v1").shuffle(_topic_numbers)
+TOPIC_NUMBERS = {card: number for number, card in enumerate(_topic_numbers, 1)}
+assert len(TOPIC_NUMBERS) == 54
+
 _CHOICES = {
     "gull": [["海鲜", "空手"], ["小青岛", "青色的山"], ["冬天", "夏天"]],
     "wind": [["栈桥", "崂山"], ["纪念五四运动", "因为晚霞"], ["看海", "看老房子"]],
@@ -537,8 +552,10 @@ def _resident(key: str) -> ResidentScript:
     for i, (demo, reply) in enumerate(_DEMO[key], 1):
         rid = f"r{i}"
         quiz = i == (3 if key == "taoist" else 2)
+        card_id = f"{key}-{i}"
         item = dict(id=rid, kind="quiz" if quiz else "branch", ask=lines[rid + ".ask"],
-                    card=f"{key}-{i}", demo=demo, choices=_CHOICES[key][i-1])
+                    card=card_id, topicNo=f"{TOPIC_NUMBERS[card_id]:02d}", demo=demo,
+                    choices=_CHOICES[key][i-1])
         if reply:
             item["demoReply"] = reply
         rounds.append(item)
@@ -546,12 +563,24 @@ def _resident(key: str) -> ResidentScript:
     for cid, (big, unit, title, body, source) in _CARDS.items():
         if cid.startswith(key + "-"):
             cards[cid] = dict(kicker=f"青岛小知识 · {place.split()[0]} {cid.split('-')[1][0]}/3",
+                              topicNo=f"{TOPIC_NUMBERS.get(cid, TOPIC_NUMBERS.get('wind-3')):02d}",
                               big=big, unit=unit, title=title, body=body, source=source,
                               art=f"/art/v7/cards/{cid}.webp")
     stamp = dict(_TICKETS[key], ring=f"{place} · {seal}", icon=icon, when=when, tip=tip, walk=walk)
+    topics = [dict(item, legacy=True) for item in rounds]
+    for tid, topic in TOPICS.items():
+        if tid.startswith(key + "-"):
+            number = TOPIC_NUMBERS[topic.card]
+            authored = topic.question(tid)
+            authored["topicNo"] = f"{number:02d}"
+            authored["cardData"]["topicNo"] = f"{number:02d}"
+            topics.append(authored)
+            card = topic.knowledge_card(f"青岛小知识 · {place.split()[0]}")
+            card["topicNo"] = f"{number:02d}"
+            cards[tid] = card
     return ResidentScript(key=key, name=name, place=place, gesture=gesture, prompt=_PROMPTS[key],
                           lines=lines, rounds=rounds, cards=cards, stamp=stamp,
-                          relay=_RELAY[key])
+                          relay=_RELAY[key], topics=topics)
 
 
 SCRIPTS = {key: _resident(key) for key in RING}

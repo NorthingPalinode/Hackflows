@@ -1,5 +1,4 @@
 -r requirements-live.txt
 playwright==1.66.0
-Pillow==13.0.0
 zxing-cpp==3.2.2
 imageio-ffmpeg==0.8.2

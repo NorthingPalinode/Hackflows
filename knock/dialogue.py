@@ -104,11 +104,12 @@ def local_reply(chat, key, heard, question, stop):
             return answer if time.monotonic() <= deadline else ""
 
 
-def answer_round(key, index, texts, *, demo=False, chat=None, stop=None):
+def answer_round(key, index, texts, *, demo=False, chat=None, stop=None, topic=None):
     """The sensor and rehearsal paths share all classification and knowledge rules."""
     if stop and stop.is_set():
         return {"event": "cancelled"}
-    item = SCRIPTS[key]["rounds"][index]
+    selected_topic = topic
+    item = topic or SCRIPTS[key]["rounds"][index]
     heard = [in_context(key, value) for t in texts if (value := clean(t))]
     controls = {opt_out(t) for t in heard}
     if controls & {"no_camera", "no_photo"}:
@@ -116,8 +117,11 @@ def answer_round(key, index, texts, *, demo=False, chat=None, stop=None):
     skipped = [t in STOP or bool(re.fullmatch(r"(请|我想|帮我)?(跳过|不回答)(吧|一下|这个|这题)?", t)) for t in heard]
     # One friend saying "skip" must not discard what the others said.
     heard = [t for t, s in zip(heard, skipped) if not s]
-    path, name, verdict = decide(key, index, heard)
-    reply = line(key, name)
+    path, name, verdict = decide(key, index, heard, topic=topic)
+    if topic and not topic.get("legacy") and name:
+        reply = {"id": name, "text": topic.get("replies", {}).get(name, "")}
+    else:
+        reply = line(key, name)
     if path == "free":
         text = item.get("demoReply") if demo else None
         if not demo and chat is not None:
@@ -127,9 +131,12 @@ def answer_round(key, index, texts, *, demo=False, chat=None, stop=None):
         if stop and stop.is_set():
             return {"event": "cancelled"}
         reply = {"id": None, "text": text} if text else acknowledgement(key, "".join(heard))
-    facts, card = knowledge(key, index, name)
-    return dict(event="answered", round=index, heard=heard, path=path, reply=reply,
-                verdict=verdict, facts=facts, card=card)
+    facts, card = knowledge(key, index, name, topic=topic)
+    result = dict(event="answered", round=index, heard=heard, path=path, reply=reply,
+                  verdict=verdict, facts=facts, card=card)
+    if topic and not topic.get("legacy"):
+        result["cardData"] = dict(topic.get("cardData", {}))
+    return result
 
 
 class Conversation:

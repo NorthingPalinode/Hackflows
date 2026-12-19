@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MiniMax 中文音色试听</title>
+<style>
+:root{color-scheme:light;--ink:#27231f;--muted:#756d63;--line:#ded6ca;--paper:#fffdf9;--accent:#b34d2f}
+*{box-sizing:border-box}body{margin:0;background:#f4f0e9;color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:2;padding:22px max(18px,calc((100% - 1180px)/2));background:#f4f0e9ee;backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:26px;letter-spacing:.02em}p{margin:.35em 0;color:var(--muted)}.line{font-size:17px;color:var(--ink)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}button,input{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:9px 12px;color:var(--ink);font:inherit}button{cursor:pointer}button.active,button:hover{border-color:var(--accent);color:var(--accent)}input{min-width:240px;flex:1}
+main{max-width:1180px;margin:0 auto;padding:20px 18px 44px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:12px}.voice{padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 3px 14px #3925160b}.voice h2{margin:0;font-size:17px}.meta{margin:3px 0 10px;color:var(--muted);font-size:12px;min-height:36px}.meta code{word-break:break-all}.role{display:inline-block;margin:0 4px 8px 0;padding:2px 7px;border-radius:99px;background:#f1e2d8;color:#7d381f;font-size:12px}.voice audio{display:block;width:100%;margin-top:5px}.voice.hidden{display:none}.count{margin:0 0 14px;color:var(--muted)}
+</style>
+<header>
+  <h1>MiniMax 中文系统音色试听</h1>
+  <p class="line">你好，我是青岛的一位小住客，很高兴和你见面。</p>
+  <p>每个音色都使用同一句话。先按普通话或粤语筛选，再为四个 IP 记录合适的编号。</p>
+  <div class="toolbar"><button class="active" data-filter="all">全部</button><button data-filter="普通话">普通话 58</button><button data-filter="粤语">粤语 6</button><button data-filter="项目对照">项目对照</button><input id="search" placeholder="搜索名称或 Voice ID" aria-label="搜索名称或 Voice ID"></div>
+</header>
+<main><p id="count" class="count"></p><section id="grid" class="grid"></section></main>
+<script>
+const audition=/*DATA*/;
+const grid=document.querySelector('#grid'),count=document.querySelector('#count'),search=document.querySelector('#search');
+let filter='all';
+function esc(v){const e=document.createElement('span');e.textContent=v??'';return e.innerHTML}
+function render(){
+  const q=search.value.trim().toLowerCase();let shown=0;
+  grid.innerHTML=audition.voices.map((v,i)=>{
+    const hay=`${v.index} ${v.language} ${v.voice_name} ${v.voice_id}`.toLowerCase();
+    const yes=(filter==='all'||v.language.includes(filter))&&(!q||hay.includes(q));if(!yes)return '';
+    shown++;const roles=(v.current||[]).map(x=>`<span class="role">当前角色 ${esc(x)}</span>`).join('');
+    return `<article class="voice"><h2>${esc(v.index)}　${esc(v.voice_name)}</h2><p class="meta">${esc(v.language)}<br><code>${esc(v.voice_id)}</code></p>${roles}<audio controls preload="none" src="data:audio/mpeg;base64,${audition.clips[i]}"></audio></article>`;
+  }).join('');count.textContent=`显示 ${shown} 个音色，共 ${audition.voices.length} 个试听项`;
+}
+document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));render()}));search.addEventListener('input',render);render();
+</script>

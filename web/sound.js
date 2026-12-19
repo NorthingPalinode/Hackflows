@@ -32,6 +32,96 @@ export function toggleSound(){
   paint()
 }
 
+// Level each mono MiniMax clip once, before playback. Keep the same gain
+// throughout a sentence and soften only the peaks. Effects bypass this step.
+function levelVoice(buffer){
+  const samples=buffer.getChannelData(0)
+  let energy=0
+  for(const x of samples)energy+=x*x
+  const gain=Math.min(3.2,.17/Math.sqrt(energy/samples.length))
+  for(let i=0;i<samples.length;i++){
+    const x=samples[i]*gain
+    samples[i]=Math.abs(x)<=.66?x:Math.sign(x)*(.66+.24*Math.tanh((Math.abs(x)-.66)/.24))
+  }
+}
+
+async function loadVoice(text,resident,signal){
+  // A network deadline must never stop an already playing line.
+  const loading=AbortSignal.any([signal,AbortSignal.timeout(5000)])
+  const response=await fetch('/api/speech',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({text,resident}),signal:loading})
+  if(!response.ok)return null
+  const buffer=await ctx.decodeAudioData(await response.arrayBuffer())
+  loading.throwIfAborted()
+  levelVoice(buffer)
+  return buffer
+}
+
+function playVoice(buffer,signal){
+  return new Promise(resolve=>{
+    const source=ctx.createBufferSource()
+    source.buffer=buffer
+    source.connect(bus)
+    function finish(ended){
+      clearTimeout(watchdog)
+      signal.removeEventListener('abort',stop)
+      source.onended=null
+      if(!ended)source.stop()
+      source.disconnect()
+      resolve(ended?performance.now():null)
+    }
+    const stop=()=>finish(false)
+    source.onended=()=>finish(true)
+    source.start()
+    signal.addEventListener('abort',stop,{once:true})
+    // Recover if the output device disappears and the audio clock stalls.
+    const watchdog=setTimeout(stop,buffer.duration*1000+1500)
+  })
+}
+
+// The visit owns one playing line and at most one known successor. Preparing
+// a buffer never starts it. Only the scene that displays its text can do so.
+export function residentVoice(resident,visitSignal){
+  let pending,current
+  let inFlight=Promise.resolve()
+  function prepare(text){
+    if(!text||pending?.text===text||visitSignal.aborted||muted)return
+    pending?.controller.abort()
+    const controller=new AbortController()
+    const signal=AbortSignal.any([controller.signal,visitSignal])
+    pending={text,controller,signal,ready:loadVoice(text,resident,signal).catch(()=>null)}
+  }
+  async function speak(text,next){
+    prepare(text)
+    if(pending?.text!==text)return null
+    const clip=pending
+    pending=null
+    const previous=inFlight
+    const task=(async()=>{
+      try{
+        const buffer=await clip.ready
+        if(!buffer||clip.signal.aborted||muted)return null
+        if(ctx.state==='suspended')await ctx.resume().catch(()=>{})
+        if(ctx.state!=='running')return null
+        // Start the next request while this clip is being played. The next
+        // speak call still waits for this one to finish before it can start.
+        prepare(next)
+        await previous
+        if(clip.signal.aborted||muted)return null
+        current=clip
+        return await playVoice(buffer,clip.signal)
+      }catch{
+        return null // Keep the subtitle path available even without audio output.
+      }finally{
+        if(current===clip)current=null
+      }
+    })()
+    inFlight=task.catch(()=>{})
+    return task
+  }
+  return {prepare,speak,skip:()=>current?.controller.abort()}
+}
+
 function tone(freq, delay, life, volume, end=freq, type='sine', attack=.01){
   if (!ctx || muted || ctx.state!=='running') return
   const osc=ctx.createOscillator(), gain=ctx.createGain(), t=ctx.currentTime+delay

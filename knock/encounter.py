@@ -1,6 +1,7 @@
 """One group's route and authored answers. Never put a transcript in a visit."""
 from dataclasses import dataclass, field
 from datetime import date
+import random
 import re
 import secrets
 import time
@@ -13,16 +14,36 @@ def line(key, name):
     return {"id": name, "text": SCRIPTS[key]["lines"][name] if name else ""}
 
 
-def decide(key, index, replies):
+def _authored_topic(topic):
+    return topic if topic and not topic.get("legacy") else None
+
+
+def _topic_index(topic, fallback):
+    if topic and topic.get("legacy"):
+        match = re.fullmatch(r"r([123])", topic.get("id", ""))
+        if match:
+            return int(match[1]) - 1
+    return fallback
+
+
+def decide(key, index, replies, topic=None):
     """Return the path, line ID and quiz verdict. None as a free line requests a model."""
-    item = SCRIPTS[key]["rounds"][index]
-    branches = BRANCHES[key][index]
+    authored = _authored_topic(topic)
+    base_index = _topic_index(topic, index)
+    item = topic or SCRIPTS[key]["rounds"][base_index]
+    branches = authored.get("rules", {}) if authored else BRANCHES[key][base_index]
     text = "，".join(replies)
     if not text:
         return "silent", None, None
-    if key == "brewer" and re.search(BRANCHES[key][2]["talk_alcohol"], text):
+    if not authored and key == "brewer" and re.search(BRANCHES[key][2]["talk_alcohol"], text):
         return "branch", "talk_alcohol", None
-    if item["kind"] == "quiz":
+    if authored and item["kind"] == "quiz":
+        for choice, (name, pattern) in enumerate(branches.items()):
+            if re.search(pattern, text):
+                verdict = "right" if choice == item.get("answer") else "near"
+                return "quiz", name, verdict
+        return "quiz", None, None
+    if not authored and item["kind"] == "quiz":
         if key in RANGES:
             low, high, question = RANGES[key]
             guess = extract_number(text, question)
@@ -36,31 +57,35 @@ def decide(key, index, replies):
             return "quiz", "r2.near", "near"
         return "quiz", None, None
 
-    if key == "taoist" and index == 0 and re.search("能不能|会不会|能否|算命|算一卦|预言|能.*吗|会.*吗", text):
+    if not authored and key == "taoist" and base_index == 0 and re.search("能不能|会不会|能否|算命|算一卦|预言|能.*吗|会.*吗", text):
         return "branch", None, None  # r1.fact already addresses fortune-telling
-    if key == "taoist" and index == 1:
+    if not authored and key == "taoist" and base_index == 1:
         # Negative forms contain the positive keywords (没听过、 不知道).
         yes = re.search(branches["r2.yes"], text) and not re.search(branches["r2.no"], text)
         return "branch", "r2.yes" if yes else "r2.no", None
-    if key == "brewer" and index == 0 and re.search("不是|第二次|好几次|本地|青岛人|老家", text):
+    if not authored and key == "brewer" and base_index == 0 and re.search("不是|第二次|好几次|本地|青岛人|老家", text):
         return "branch", "r1.back", None
-    if key == "wind" and index == 2:
+    if not authored and key == "wind" and base_index == 2:
         if re.search("都想|都看|都要|都喜欢|都可以", text) or all(re.search(p, text) for p in branches.values()):
             return "branch", None, None
     if len(set(replies)) > 1 and any(name.startswith("talk_") for name in branches):
         return "branch", "talk_group", None
-    if key == "gull" and index == 0 and re.search("不想带|不带|没带|空手|不想吃|不要油条", text):
+    if not authored and key == "gull" and base_index == 0 and re.search("不想带|不带|没带|空手|不想吃|不要油条", text):
         return "branch", "talk_nothing", None
     for name, pattern in branches.items():
         if re.search(pattern, text):
             return "branch", name, None
-    if key == "gull" and index == 2:
+    if not authored and key == "gull" and base_index == 2:
         return "branch", None, None
     return "free", None, None
 
 
-def knowledge(key, index, reply):
-    item = SCRIPTS[key]["rounds"][index]
+def knowledge(key, index, reply, topic=None):
+    authored = _authored_topic(topic)
+    if authored:
+        return [dict(fact) for fact in authored.get("facts", [])], authored["id"]
+    base_index = _topic_index(topic, index)
+    item = topic or SCRIPTS[key]["rounds"][base_index]
     card = item["card"]
     rid = item["id"]
     facts = [rid + ".fact", rid + ".fact2", rid + ".moral"]
@@ -77,7 +102,6 @@ def knowledge(key, index, reply):
         else:
             facts = ["r3.fact.sea", "r3.fact.house"]
     return [line(key, name) for name in facts if name in SCRIPTS[key]["lines"]], card
-
 
 def note_index(key, reply, heard):
     """Reduce an answer to one of three authored notes before discarding it."""
@@ -124,6 +148,13 @@ class Visit:
     seen: bool = False
     party: int = 0
     photo_done: bool = False
+    # One-time shutter receipt (digest, people, expiry). Never store the image here.
+    photo_proof: tuple[bytes, int, float] | None = field(default=None, repr=False)
+    # A qualifying frame may be painted while the visitor is still talking.
+    # The generated image stays in memory for this visit only and is cleared
+    # when it is delivered or the visit is reset.
+    ai_photo: bytes | None = field(default=None, repr=False)
+    ai_photo_busy: bool = field(default=False, repr=False)
     dialogue: str | None = None
     motion: str | None = None
     note: int = 2
@@ -135,10 +166,48 @@ class Visit:
     relay_source: dict | None = None
     relay: dict | None = None
     greeting: dict | None = None
+    # Three authored topic IDs are selected once when the door opens. Storing
+    # IDs keeps retries stable without retaining any visitor transcript.
+    topic_ids: tuple[str, ...] = field(default_factory=tuple)
+    # The station assigns one journey number to a group. The first complete
+    # journey keeps the authored three-question route. Later journeys can
+    # explore the larger topic pool.
+    journey: int = 1
 
     def seed(self):
         digits = self.key.replace("-", "")
         return int(digits, 16) if digits and all(c in "0123456789abcdef" for c in digits) else 0
+
+    def select_topics(self):
+        if self.topic_ids or not self.resident:
+            return self.topic_ids
+        script = SCRIPTS[self.resident]
+        if self.journey <= 1:
+            # Preserve the original first-run experience for every resident.
+            pool = script["rounds"]
+            self.topic_ids = tuple(item["id"] for item in pool[:3])
+            return self.topic_ids
+        pool = script.get("topics", script["rounds"])
+        count = min(3, len(pool))
+        rng = random.Random(self.seed())
+        quizzes = [item for item in pool if item.get("kind") == "quiz"]
+        if count == 3 and quizzes and len(pool) >= 3:
+            quiz = rng.choice(quizzes)
+            others = [item for item in pool if item is not quiz]
+            selected = [quiz, *rng.sample(others, 2)]
+            rng.shuffle(selected)
+        else:
+            selected = rng.sample(pool, count)
+        self.topic_ids = tuple(item["id"] for item in selected)
+        return self.topic_ids
+
+    def topic(self, index):
+        self.select_topics()
+        if not self.resident or not 0 <= index < len(self.topic_ids):
+            return None
+        topic_id = self.topic_ids[index]
+        return next((item for item in SCRIPTS[self.resident].get("topics", [])
+                     if item["id"] == topic_id), None)
 
     def opening(self, count):
         if self.greeting is None:
@@ -163,6 +232,9 @@ class Session:
     no_photo: bool = False
     # {"from": resident, "tag": branch id}. Never a transcript.
     relay: dict | None = None
+    counted: bool = False
+    # Number of the complete route this group is taking on the station.
+    journey: int = 1
 
     def flags(self):
         return {"noCamera": self.no_camera, "noPhoto": self.no_photo}
@@ -200,13 +272,16 @@ class Session:
                 raise ValueError("Session complete")
             visit.entry = source
             visit.resident = resident
+            visit.select_topics()
             visit.previous = self.met[-1] if self.met else None
             if self.relay and self.relay.get("from") == visit.previous:
                 visit.relay_source = dict(self.relay)
             self.outside = False  # a door opened: stop the outside countdown
             self.touched = time.monotonic() if now is None else now
         return {"event": "open", "resident": visit.resident, "from": visit.previous,
-                "entry": visit.entry, "first": visit.previous is None, "session": self.flags()}
+                "entry": visit.entry, "first": visit.previous is None,
+                "journey": self.journey, "topicMode": "original" if self.journey <= 1 else "random",
+                "topicIds": list(visit.topic_ids), "session": self.flags()}
 
     def opening(self, visit, count):
         self.commit(visit)

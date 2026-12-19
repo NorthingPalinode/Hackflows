@@ -67,8 +67,10 @@ def privacy_masks(bystanders):
 
 
 class Booth:
-    """Per-slot 3 s agreement; returning groups must agree again.
-    Only confirmed frames may enter the countdown and become a keepsake.
+    """A single held peace sign is enough to authorize the group portrait.
+
+    The other people remain in the frame, but they do not have to repeat the
+    gesture. The group is still rechecked whenever faces or bystanders change.
     """
     def __init__(self):
         self.started = self.last = self.approved = None
@@ -148,7 +150,7 @@ class Booth:
         self.progress = tuple(100 if self.checked[i] else
             min(99,int(100*((now if self.occluded[i] is None else self.occluded[i])-s)/HOLD)) if s is not None else 0
             for i,s in enumerate(self.since))
-        if all(self.checked):
+        if any(self.checked):
             self.approved = now
             self.had_live = True
             self.deadline = now+17.

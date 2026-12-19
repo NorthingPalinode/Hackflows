@@ -55,7 +55,11 @@ export async function studio(person,canvas,actors,rehearsal) {
       const layer=document.createElement('canvas')
       layer.width=iw;layer.height=ih
       const g=layer.getContext('2d')
-      g.save();g.translate(iw,0);g.scale(-1,1);g.drawImage(frame,0,0,iw,ih);g.restore()
+      g.save()
+      // Synthetic sample art already has the same orientation as its matching print.
+      if(!rehearsal){g.translate(iw,0);g.scale(-1,1)}
+      g.drawImage(frame,0,0,iw,ih)
+      g.restore()
       g.globalCompositeOperation='destination-in'
       const fade=110
       const lr=g.createLinearGradient(0,0,iw,0)
