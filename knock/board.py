@@ -1,6 +1,7 @@
 """One trusted USB board, no network service or credentials installed on it."""
 import base64
 import getpass
+import os
 import json
 import shlex
 import threading
@@ -22,7 +23,10 @@ class BoardLink:
 
     def __init__(self, host, password=None):
         self.host = host
-        self._password = password if password is not None else getpass.getpass(
+        configured = os.environ.get("KNOCK_CAM_PASSWORD")
+        self._password = password if password is not None else configured
+        if self._password is None:
+            self._password = getpass.getpass(
             f"松果 CAM root@{host} 的 SSH 密码（仅本次进程内使用）> ")
         self.device = None
         self.lock = threading.Lock()

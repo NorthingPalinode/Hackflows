@@ -1,4 +1,4 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-call run.cmd --board %*
+call "%~dp0run.cmd" --board %*
