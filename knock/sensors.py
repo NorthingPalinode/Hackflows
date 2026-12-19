@@ -124,6 +124,10 @@ def hand_shape(xy):
         return "", 0
     reach = [(dist(0, tip)-dist(0, tip-2))/palm for tip in (8,12,16,20)]
     extended = [r > .24 for r in reach]
+    # OK: thumb and bent index meet away from the palm, other fingers open.
+    if (extended == [False, True, True, True] and dist(4,8) <= .23*palm
+            and dist(8,9) > .32*palm and dist(6,8) > .18*palm):
+        return "ok", palm
     if sum(extended) >= 3:
         return "palm", palm
     thumb_up = dist(0,4) > 1.28*palm and dist(4,9) > .75*palm

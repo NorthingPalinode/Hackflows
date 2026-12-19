@@ -76,8 +76,24 @@
       <div id="countdown" hidden></div><div id="studioCaption"></div>
     </section>
     <section id="giftPanel" class="paper" hidden aria-label="赠礼">
-      <small>青岛住客 · 赠礼</small><h2>送你一份青岛小礼物</h2>
-      <p id="giftMessage">点击领取，礼物会从下方取礼口送出。</p>
+      <b id="giftFrom"></b>
+      <div class="giftSeal" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round">
+          <path d="M7 23h50v12H7zM12 35v22h40V35M32 23v34M32 23C-6 23 20-11 32 23ZM32 23C70 23 44-11 32 23Z"/>
+        </svg>
+        青岛
+      </div>
+      <small id="giftPlace"></small>
+      <h2>送你一份<mark>青岛好礼</mark></h2>
+      <p id="giftMessage" role="status">点击领取，礼物会从下方取礼口送出。</p>
+      <div id="giftPose" hidden>
+        <div id="giftHand"></div>
+        <div class="actionCopy">
+          <strong>比个 OK，保持 3 秒</strong>
+          <span>拇指和食指围成圈，其余三指伸直</span>
+          <b id="giftHint" role="status"></b>
+        </div>
+      </div>
       <button id="claimGift" type="button">领取礼物</button>
     </section>
     <section id="notebook" hidden aria-label="青岛手账"></section>

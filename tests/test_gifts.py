@@ -42,6 +42,40 @@ class SerialPort:
 
 
 class GiftTests(unittest.TestCase):
+    def test_ok_requires_a_held_circle_and_three_extended_fingers(self):
+        from knock.live_worker import VisualTurn
+        points = [(300, 300)] * 21
+        points[9], points[6] = (300, 200), (250, 155)
+        points[4], points[8] = (242, 198), (245, 195)
+        for tip in (12, 16, 20):
+            points[tip-2], points[tip] = (300+tip, 170), (300+tip, 110)
+        turn = VisualTurn("ok")
+        def frame(i):
+            return turn.update([], [points], [], None, 640, 480, i/10)
+        for i in range(24):
+            self.assertNotIn("result", frame(i))
+        points[4] = (165, 210)
+        self.assertEqual(frame(24)["checks"], [0])
+        points[4] = (242, 198)
+        for i in range(25, 55):
+            self.assertNotIn("result", frame(i))
+        self.assertEqual(frame(55)["result"]["event"], "hand")
+
+    def test_ok_respects_camera_choice_and_uses_shared_claim(self):
+        gifts = Mock()
+        gifts.dispense.return_value = {"state":"completed", "channel":0}
+        station, key, sid = self.visit(gifts=gifts)
+        station.board = Mock(spec=["ready", "sense"], ready=True)
+        station.board.sense.return_value = {"event":"hand"}
+        self.assertEqual(station.act("ok", key, sid)["event"], "done")
+        gifts.dispense.assert_not_called()
+        station.act("gift", key, sid)
+        station.act("gift", key, sid)
+        gifts.dispense.assert_called_once_with("gull")
+        station.sessions[sid].no_camera = True
+        self.assertEqual(station.act("ok", key, sid)["event"], "consent_required")
+        station.board.sense.assert_called_once()
+
     def controller(self):
         port = SerialPort()
         controller = GiftController("COM9", serial_factory=lambda *a, **kw: port, sleep=lambda _: None)

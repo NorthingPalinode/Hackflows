@@ -152,7 +152,7 @@ class Signal(threading.Event):
                 return {"marker":""}
             self.refresh = time.monotonic()
             info = {"marker":self.marker}
-            if self.op in ("booth","talk","gesture"):
+            if self.op in ("booth","talk","gesture","ok"):
                 info["elapsed"] = int(1000*(self.refresh-self.started)) if self.started else 0
                 info["checks"] = self.checks
                 if self.op == "talk":
@@ -383,7 +383,7 @@ class Station:
                     if self.mode != "demo" and visit.entry != "demo" and self.gifts:
                         visit.gift = self.gifts.dispense(visit.resident)
                 return {"event": "gift", "gift": dict(visit.gift)}
-            if visit.receipt or action not in {"listen", "party", "talk", "gesture", "booth"}:
+            if visit.receipt or action not in {"listen", "party", "talk", "gesture", "ok", "booth"}:
                 raise ValueError("Invalid action")
             if action != "listen":
                 group.commit(visit)  # the group is really with this resident now
@@ -402,7 +402,7 @@ class Station:
                 return {"event": "done" if action == "gesture" else "unavailable"}
             if self.mode == "demo" or not self.online:
                 return {"event": "unavailable"}
-            if action == "gesture" and group.no_camera:
+            if action in ("gesture", "ok") and group.no_camera:
                 return {"event": "consent_required"}
             if action == "booth" and (group.no_camera or group.no_photo):
                 return {"event": "consent_required"}
@@ -455,6 +455,9 @@ class Station:
                     if event == "answered":
                         group.collect(visit, result)
                         return result
+                if action == "ok":
+                    # Only the gift request may actuate. Keep the earlier motion score.
+                    return {"event": "done" if event == "hand" else "timeout" if event == "timeout" else "unavailable"}
                 if action == "gesture":
                     if event == "hand":
                         visit.motion = "recognized"

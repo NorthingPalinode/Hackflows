@@ -730,13 +730,40 @@ async function giveGift(v){
   actors?.mood('happy')
   const button=$('claimGift')
   const message=$('giftMessage')
-  message.textContent='点击领取，礼物会从下方取礼口送出。'
+  $('giftFrom').textContent=v.person.name
+  $('giftPlace').textContent=v.person.place+' · 伴手礼'
+  message.textContent=v.demo||!station.gifts?.enabled?'一起看看我为你准备的礼物吧！':'点一下领取按钮，再到下方取礼口拿礼物吧。'
   button.textContent='领取礼物'
   button.disabled=false
-  source('赠礼 · 领取你的青岛小礼物')
-  // Only an explicit claim releases a real gift. Demo may advance itself.
-  await step(v,v.demo&&auto?1800:0,{skip:'claim'})
+  source(label())
+  const pose=$('giftPose')
+  const useOK=!v.demo&&station.online&&!v.noCamera&&!group.noCamera
+  pose.hidden=false
+  pose.toggleAttribute('data-live',useOK)
+  $('giftHand').innerHTML=target('ok')
+  const hint=$('giftHint'),ring=$('giftProgress')
+  message.textContent=useOK?'用手势或点击按钮，收下这份礼物吧！':'点击下方按钮，收下这份礼物吧！'
+  if(useOK){
+    hint.textContent='正在准备镜头…'
+    const claim=await step(v,36500,{op:'ok',skip:'claim',feedback:packet=>{
+      const percent=packet.checks?.[0]||0
+      ring.setAttribute('stroke-dashoffset',100-percent)
+      if(packet.marker)hint.textContent=percent?'保持 OK · 还需 '+Math.max(1,Math.ceil((100-percent)*.03))+' 秒':'请把手举到镜头前'
+    }})
+    check(v)
+    if(claim.event!=='done'&&claim.event!=='claim'){
+      pose.removeAttribute('data-live')
+      ring.setAttribute('stroke-dashoffset',100)
+      hint.textContent='识别已结束，请点击领取'
+      message.textContent='点击下方按钮，收下这份礼物吧！'
+      await step(v,0,{skip:'claim'})
+    }
+  }else{
+    hint.textContent=v.demo?'彩排示意 · 不启用镜头':'镜头未启用，请点击领取'
+    await step(v,v.demo&&auto?1800:0,{skip:'claim'})
+  }
   check(v)
+  pose.hidden=true
   button.disabled=true
   button.textContent='正在发放…'
   message.textContent='礼物正在送出，请稍候。'

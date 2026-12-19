@@ -94,7 +94,7 @@ class CameraBoard:
         self.ssh.close()
 
     def sense(self, action, stop=None):
-        if action not in {"listen","palm","push","fist","wave","choice","peace","party","talk",
+        if action not in {"listen","palm","ok","push","fist","wave","choice","peace","party","talk",
                           "booth","test-mic","test-camera"}:
             raise ValueError("Unknown action")
         if not self.lock.acquire(blocking=False):
@@ -137,7 +137,7 @@ class CameraBoard:
                                 stop.report(line[11:].decode("ascii",errors="ignore").strip())
                             elif line.startswith(b"KNOCK_PCM ") and action=="talk":
                                 stop.audio(base64.b64decode(line[10:],validate=True))
-                            elif line.startswith(b"KNOCK_POSE ") and action in {"booth","push","palm","fist","wave"}:
+                            elif line.startswith(b"KNOCK_POSE ") and action in {"booth","ok","push","palm","fist","wave"}:
                                 stop.pose(json.loads(line[11:]))
                 if result is not None:
                     return result

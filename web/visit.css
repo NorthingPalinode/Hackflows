@@ -1,9 +1,33 @@
-#giftPanel{width:800px;right:80px;bottom:110px;padding:40px 44px;text-align:center;z-index:4}
-#giftPanel small{color:var(--red);font-weight:700}
-#giftPanel h2{font:900 44px/1.4 var(--serif);margin:10px 0 18px}
-#giftPanel p{font-size:26px;line-height:1.7;min-height:90px}
-#claimGift{display:inline-block;background:var(--ink);color:var(--paper);padding:18px 48px;border-radius:16px;font-weight:700;margin-top:20px}
-#claimGift:disabled{opacity:.55;cursor:wait}
+/* Keep the entire character canvas left of the keepsake card, including its tail. */
+body[data-phase=gift] #stage{--x:560px;--size:984px;--floor:1040px}
+body[data-phase=gift][data-key=wind] #stage{--x:655px;--size:790px}
+body[data-phase=gift] #actor{transition-property:opacity}
+#giftPanel{right:84px;top:365px;width:720px;padding:58px 50px 42px;animation:unfold calc(var(--beat)*.42) both}
+#giftPanel:before{content:"";position:absolute;left:-27px;top:142px;width:30px;height:54px;background:#fffbf0;clip-path:polygon(100% 0,0 66%,100% 100%)}
+#giftFrom{position:absolute;top:-23px;left:46px;background:var(--red);color:white;letter-spacing:3px;padding:7px 19px 9px;
+  font:700 24px var(--serif);border-radius:12px 12px 12px 4px;box-shadow:0 4px 10px #87211538}
+#giftPlace{font:700 22px var(--serif);letter-spacing:3px;color:var(--muted)}
+.giftSeal{position:absolute;right:38px;top:28px;display:grid;justify-items:center;align-content:center;width:112px;height:112px;
+  border:5px double currentColor;border-radius:50%;transform:rotate(12deg);color:var(--red);font:26px/1 var(--hand)}
+.giftSeal svg{width:52px;height:52px}
+#giftPanel h2{font:400 60px/1.4 var(--hand);margin:14px 0 18px}
+#giftPanel mark{color:inherit;background:linear-gradient(transparent 68%,var(--sun) 68% 92%,transparent 92%)}
+#giftMessage{font:500 26px/1.6 var(--sans);min-height:84px;color:var(--ink)}
+#giftPose{display:flex;gap:22px;align-items:center;border-top:2px dashed var(--line);padding:22px 0 26px}
+#giftHand svg{width:138px;height:138px}
+#giftPose strong{font:900 32px/1.32 var(--serif)}
+#giftPose span,#giftHint{font-size:21px;color:var(--muted)}
+#giftPose[data-live] #giftHint{color:var(--live)}
+#giftProgress{transition:stroke-dashoffset .16s linear}
+#giftPanel:has(#giftPose:not([hidden])){top:282px}
+#giftPanel:has(#giftPose:not([hidden])) #giftMessage{min-height:0;margin-bottom:20px}
+#claimGift{width:100%;border-radius:48px;background:var(--ink);color:var(--paper);padding:19px 24px;
+  font:700 30px var(--serif);letter-spacing:3px;box-shadow:0 5px 0 #102b28}
+#claimGift:after{content:"";display:inline-block;width:12px;height:12px;border:solid var(--sun);border-width:3px 3px 0 0;transform:rotate(45deg);margin:0 0 3px 16px}
+#claimGift:enabled:hover{background:#23584e}
+#claimGift:disabled{opacity:.7;cursor:wait}
+#claimGift:disabled:after{display:none}
+@media(prefers-reduced-motion:reduce){#giftPanel{animation:none}}
 .paper{
   background:linear-gradient(160deg,#fffef6 0%,#fffaf0 45%,#fff6e5);border-radius:36px;
   box-shadow:var(--pop),inset 0 3px 0 #fffefa

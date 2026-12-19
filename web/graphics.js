@@ -20,6 +20,8 @@ export function target(key){
   const hand=(d,extra='',t='')=>`<g transform="${t}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" fill="#f8d2aa" stroke="#183c38" stroke-width="7"/>${extra}</g>`
   const fistLines='<path d="M-65 -25 H-15 C8 -25 8 10 -15 10 H-37 Q-7 15 -7 45 M-28 -57 V-29 M9 -60 V-24 Q9 -8 26 -8 Q43 -8 43 -23 V-42 M43 -24 Q43 5 75 -7" stroke="#183c38" fill="none" stroke-width="7"/>'
   const art={
+    ok:hand('M-78 16 C-112 -12 -97 -58 -58 -64 Q-34 -68 -12 -45 L-29 -124 C-32 -146 -4 -150 1 -129 L19 -56 L23 -129 C25 -150 54 -145 52 -124 L48 -49 L70 -100 C79 -120 104 -108 96 -86 L74 -14 Q75 75 12 90 Q-36 99 -78 16Z',
+      '<circle cx="-53" cy="-21" r="24" fill="#e2f5e9" stroke="#183c38" stroke-width="7"/><path d="M-78 16 Q-28 2 -8 40" stroke="#183c38" stroke-width="7" fill="none"/>','translate(210 235) scale(1.08)'),
     gull:`${hand(palm,`<g transform="rotate(-12) translate(-6 -6)"><rect x="-76" y="-34" width="150" height="34" rx="17" fill="#f0a838" stroke="#9f6417" stroke-width="5"/><path d="M-60 -18 H60" stroke="#ffd778" stroke-width="5" stroke-dasharray="10 9"/></g>`,'translate(218 240) scale(.92)')}
       <path d="M318 92 q22 -12 40 4 q-18 4 -24 18z" fill="#fffdf6" stroke="#183c38" stroke-width="5" stroke-linejoin="round"/>
       <path d="M300 128 q-30 26 -58 34" stroke="#21a775" stroke-width="6" fill="none" stroke-dasharray="4 12" stroke-linecap="round"/>`,
@@ -37,7 +39,7 @@ export function target(key){
   }
   return `<svg viewBox="0 0 420 420" aria-hidden="true">
     <circle cx="210" cy="210" r="190" fill="none" stroke="#e9e0ce" stroke-width="21"/>
-    <circle id="progressRing" cx="210" cy="210" r="190" pathLength="100" fill="none" stroke="#21a775" stroke-width="21"
+    <circle id="${key==='ok'?'giftProgress':'progressRing'}" cx="210" cy="210" r="190" pathLength="100" fill="none" stroke="#21a775" stroke-width="21"
       stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 210 210)"/>
     <circle cx="210" cy="210" r="164" fill="#e2f5e9"/>
     ${art[key]||art.gull}</svg>`

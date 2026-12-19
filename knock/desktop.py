@@ -56,7 +56,7 @@ class DesktopSensors:
                         if not overflow:
                             stop.audio(bytes(pcm))
                 return {"event":"ended"}
-            if action in {"palm","fist","push","wave","party","booth"}:
+            if action in {"palm","fist","ok","push","wave","party","booth"}:
                 return self._vision(action, stop)
             raise ValueError("Unsupported sensor action")
         finally:
@@ -131,7 +131,7 @@ class DesktopSensors:
                 _,found=face.detect(frame)
                 boxes=[((x+bw/2)/w,(y+bh/2)/h,bw/w,bh/h) for x,y,bw,bh,*_ in found] if found is not None else []
                 marks=[]
-                if op in ("party","palm","fist","wave","push","booth"):
+                if op in ("party","palm","fist","wave","ok","push","booth"):
                     rgb=mp.Image(image_format=mp.ImageFormat.SRGB,data=cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
                     result=self.detector.detect_for_video(rgb,int(now*1000))
                     marks=[[(p.x*w,p.y*h) for p in points] for points in result.hand_landmarks]

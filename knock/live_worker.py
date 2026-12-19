@@ -54,7 +54,7 @@ class VisualTurn:
                 packet["result"]={"event":"timeout"}
             else:
                 packet.update(marker=state,checks=list(reversed(self.booth.progress)))
-        elif self.op in ("fist","palm","wave","push"):
+        elif self.op in ("fist","palm","wave","push","ok"):
             xy=principal_hand(hands,w,h,self.last_hand)
             self.last_hand=xy or None
             self.seen |= bool(xy)
@@ -120,7 +120,7 @@ def run_stage():
                 raise RuntimeError("No camera frame")
             boxes=faces_in(face,frame)
             signs=photo_signs(model,frame,boxes) if turn.booth and turn.booth.approved is None else []
-            hands=hands_in(model,frame) if op in ("party","fist","palm","push","wave") else []
+            hands=hands_in(model,frame) if op in ("party","fist","palm","ok","push","wave") else []
             colour=board_colour(frame,boxes) if op=="party" else ""
             data=turn.update(boxes,hands,signs,colour,640,480,time.monotonic())
             if mic is not None:
