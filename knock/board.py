@@ -4,6 +4,7 @@ import getpass
 import os
 import json
 import shlex
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -12,6 +13,28 @@ ROOT = Path(__file__).resolve().parents[1]
 SENSORS = Path(__file__).with_name("sensors.py").read_text(encoding="utf-8").replace(
     "from .party import ACTION, HOLD, Booth, attendance, hands_to_faces, split_party",
     Path(__file__).with_name("party.py").read_text(encoding="utf-8"))
+
+
+def stored_password():
+    """Decrypt the PineaCam password saved for this Windows user, if present."""
+    store = Path.home() / ".hackflows" / "cam-password.dpapi"
+    if not store.is_file():
+        return None
+    script = (
+        "$p = $env:HACKFLOWS_CAM_PASSWORD_FILE; "
+        "$s = (Get-Content -LiteralPath $p -Raw).Trim() | ConvertTo-SecureString; "
+        "$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); "
+        "try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } "
+        "finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }")
+    try:
+        done = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True, text=True, timeout=15,
+            env={**os.environ, "HACKFLOWS_CAM_PASSWORD_FILE": str(store)})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    password = done.stdout.strip()
+    return password or None
 
 
 class Busy(Exception):
@@ -24,7 +47,11 @@ class BoardLink:
     def __init__(self, host, password=None):
         self.host = host
         configured = os.environ.get("KNOCK_CAM_PASSWORD")
+        if configured is not None and not configured.strip():
+            configured = None
         self._password = password if password is not None else configured
+        if self._password is None:
+            self._password = stored_password()
         if self._password is None:
             self._password = getpass.getpass(
             f"松果 CAM root@{host} 的 SSH 密码（仅本次进程内使用）> ")
@@ -111,6 +138,7 @@ class CameraBoard:
             try:
                 chan.settimeout(.14)
                 pending = bytearray()
+                trouble = bytearray()
                 deadline = time.monotonic() + seconds + 4
                 closed = False
                 result = None
@@ -120,7 +148,9 @@ class CameraBoard:
                         closed = True
                         deadline = min(deadline,time.monotonic()+4)
                     while chan.recv_stderr_ready():
-                        chan.recv_stderr(32768)
+                        trouble.extend(chan.recv_stderr(32768))
+                        if len(trouble) > 8192:
+                            del trouble[:-4096]
                     try:
                         chunk = chan.recv(65536)
                     except TimeoutError:
@@ -145,7 +175,10 @@ class CameraBoard:
                                 stop.pose(json.loads(line[11:]))
                 if result is not None:
                     return result
-                raise OSError("Sensor did not return an event")
+                while chan.recv_stderr_ready():
+                    trouble.extend(chan.recv_stderr(32768))
+                reason = [ln.strip() for ln in trouble.decode(errors="replace").splitlines() if ln.strip()]
+                raise OSError("Sensor did not return an event" + (": " + reason[-1][:180] if reason else ""))
             finally:
                 chan.close()
         finally:

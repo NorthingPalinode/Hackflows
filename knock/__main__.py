@@ -625,7 +625,9 @@ class Station:
                     visit.photo_done = False
             raise
         except Exception as exc:
-            print("Sensor unavailable:", action, type(exc).__name__, flush=True)
+            detail = str(exc).strip().splitlines()
+            print("Sensor unavailable:", action, type(exc).__name__,
+                  (detail[-1][:200] if detail else ""), flush=True)
             return {"event": "cancelled" if stop.is_set() else "unavailable"}
         finally:
             stop.set()

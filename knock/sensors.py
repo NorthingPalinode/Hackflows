@@ -512,20 +512,53 @@ def see(action, seconds=ACTION):
     return {"event":"timeout","seen":seen,"frames":frames}
 
 
+def _marker_owner_alive(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
 @contextmanager
 def board_busy(path="/maixapp/modelbest/run/busy"):
-    """Reserve the official OTA marker. Never overwrite another owner's PID."""
-    with open(path, "x", encoding="ascii") as marker:
-        marker.write(str(os.getpid()))
+    """Reserve the session marker; a marker left by a dead worker is stale."""
+    marker = None
+    for _ in range(8):
+        try:
+            marker = open(path, "x", encoding="ascii")
+            break
+        except FileExistsError:
+            try:
+                with open(path, "r", encoding="ascii", errors="ignore") as held:
+                    pid = int(held.read().strip())
+            except (OSError, ValueError):
+                # A marker that is not a PID may belong to another runtime.
+                # Leave it untouched instead of guessing that it is stale.
+                raise FileExistsError(path)
+            if _marker_owner_alive(pid):
+                raise
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+    if marker is None:
+        raise FileExistsError(path)
     try:
+        marker.write(str(os.getpid()))
+        marker.close()
         yield
     finally:
         try:
-            with open(path, "r", encoding="ascii") as marker:
-                owned = marker.read().strip() == str(os.getpid())
+            with open(path, "r", encoding="ascii") as held:
+                owned = held.read().strip() == str(os.getpid())
             if owned:
                 os.unlink(path)
-        except FileNotFoundError:
+        except (FileNotFoundError, OSError):
             pass
 
 
