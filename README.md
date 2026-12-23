@@ -10,9 +10,9 @@
 - 角色对白由电脑后端调用 MiniMax 同步语音合成播放，同时保留字幕。知识点全部是核对过来源的固定台词，本机模型只负责用角色口吻接住游客的话，不陈述事实。
 - 游客音频、实时预览和字幕在本机临时处理。住客回复文本会发送到 MiniMax 合成语音。互动开始后，镜头持续寻找符合条件的合影画面，符合时就在后台生成统一风格的合照。游客说“不拍照”或“关掉摄像头”会立即停止这一过程。展台不保存游客照片或录音。
 
-设定与事实：[四位住客](design/residents/README.md) · 规格：[v7-spec](design/v7-spec.md) · 审查记录：[第一轮](design/reviews/v7-review-1.md) · 截图：[design/screens/v7](design/screens/v7)
+设定与事实：[四位住客](design/residents/README.md)
 
-![门外](design/screens/v7/01-attract.png)
+![叩门有礼 · 青岛](cover-qingdao-yuli-final.png)
 
 ## 运行
 
@@ -87,7 +87,6 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 .venv\Scripts\python.exe -m knock            # 彩排服务 8765
-.venv\Scripts\python.exe tools\graphics\v7_screens.py   # 以展台分辨率 2560×1600 截图
 ```
 
 ## 板端复验

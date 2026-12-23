@@ -118,7 +118,7 @@ def test_stream(board):
         test.set()
         assert test.latest is None
         import numpy as np
-        with wave.open(str(ROOT/'web/voices/wind-hello.wav')) as f:
+        with wave.open(str(ROOT/'samples/qingdao.wav')) as f:
             raw=np.frombuffer(f.readframes(f.getnframes()),'<i2')
             raw=np.interp(np.arange(0,len(raw),f.getframerate()/16000),np.arange(len(raw)),raw).astype("<i2").tobytes()
         board.ssh=USBFixture(client,len(raw).to_bytes(4,"little")+raw)
